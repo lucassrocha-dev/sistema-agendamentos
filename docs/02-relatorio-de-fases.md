@@ -1,0 +1,183 @@
+# Relatório de fases e de segurança — Sistema de Agendamentos v1
+
+Data: 15/12/2026. Escopo: o código deste repositório (API, interface web/PWA, banco PostgreSQL local em E:).
+Ambiente dos testes: Windows 11, PostgreSQL 17.12 local (só 127.0.0.1), Node 26, provedor de WhatsApp **simulado**.
+
+> Este relatório **não declara o sistema 100% seguro**. Segurança absoluta não pode ser comprovada.
+> Abaixo está exatamente o que foi testado, como, e o que ficou de fora.
+
+## 1. Situação geral
+
+- A v1 roda localmente:
+  - agendamento pelo cliente (serviço → profissional → horário → código → confirmado);
+  - remarcar e cancelar;
+  - painel da empresa (serviços, preços, profissionais, expediente, folgas, aparência, equipe, auditoria);
+  - login sem senha por código (provedor simulado) e autenticador (TOTP) para dono e funcionários.
+- Todos os testes automatizados passam:
+  - 129 testes no total: 8 do pacote compartilhado, 111 da API, 6 da interface e 4 de ponta a ponta;
+  - os testes de ponta a ponta rodam em tela de celular e de computador.
+- A revisão adversarial teve 2 rodadas:
+  - nenhuma falha crítica (S0) ou muito alta (S1) foi encontrada;
+  - a única falha alta (S2) foi corrigida, com risco residual documentado.
+- **Parecer: não está pronto para produção.** Faltam HTTPS, o envio real pelo WhatsApp (precisa da conta da Meta e da autorização do Lucas) e os itens S3 pendentes (seção 5). Detalhes na seção 10.
+
+## 2. Como cada conclusão foi verificada
+
+| Evidência | Onde está |
+|---|---|
+| Saída completa dos testes | `docs/evidencias/testes-*.txt` |
+| Checagem de tipos | `docs/evidencias/typecheck.txt` (saída 0) |
+| Análise de dependências | `docs/evidencias/npm-audit.txt`: 0 vulnerabilidades, produção e desenvolvimento |
+| Lista de componentes (SBOM CycloneDX) | `docs/evidencias/sbom-producao.cdx.json`: 138 componentes de produção |
+| Arquitetura, fluxo de dados, inventários, ameaças T1–T12, matriz de riscos | `docs/00-fase-zero.md` |
+| Testes que reproduzem cada falha da revisão | `apps/api/test/review.test.ts` (19 testes) e `apps/web/src/ui.test.tsx` (.ics) |
+| Banco no disco E: | serviço `postgresql-17` automático e rodando; dados em `E:\PostgreSQL\data` (versão 17); `listen_addresses = '127.0.0.1'` (conferido pela porta 5432 escutando só em 127.0.0.1) |
+
+## 3. Estado de cada fase
+
+Legenda:
+- **VERDE**: aprovado com evidência.
+- **AMARELO**: pendência de baixo impacto ou risco aceito.
+- **VERMELHO**: falha ou requisito não atendido.
+- **CINZA**: não testado ou sem evidência suficiente.
+
+| # | Fase | Estado | Evidência / motivo |
+|---|---|---|---|
+| 0 | Fase Zero (diagnóstico, arquitetura, ameaças, riscos) | VERDE | `docs/00-fase-zero.md`; cada ameaça aponta o teste que a cobre |
+| 1 | HTTPS e transporte | **AMARELO** | Cabeçalhos testados em toda resposta (CSP com frame-ancestors, nosniff, X-Frame-Options, Referrer-Policy, COOP/CORP) — `ops.test.ts`. HSTS só é enviado com HTTPS ligado e **não tem teste** (CINZA dentro da fase). A configuração de produção recusa origem sem https (`unit.test.ts`). **HTTPS não foi configurado** (só localhost); depende do servidor de produção. |
+| 2 | Autenticação (sem senha) e MFA | VERDE | Sem senhas por decisão do projeto. Código de 6 dígitos, 5 min, 5 tentativas, uso único, só hash (`auth.test.ts`). TOTP obrigatório para a equipe, com anti-replay e códigos de recuperação de uso único. Corrida no bloqueio do TOTP corrigida (R6). |
+| 3 | Rate limit e anti-abuso | **AMARELO** | Limites por número, IP (IPv6 por /64), empresa e global; anti-robô por prova de trabalho; só Brasil por padrão (`auth.test.ts`, R1–R4, R2b, R13). Pendências S3: prova de trabalho fraca e não ligada ao número; bloqueio direcionado (seção 5). |
+| 4 | Validação e sanitização | VERDE | Esquemas estritos (`additionalProperties:false`), padrões que recusam HTML, quebras de linha e caracteres invisíveis ou de direção (R7), upload de logo por conteúdo real (`admin.test.ts`, `unit.test.ts`). |
+| 5 | SQL e banco | VERDE | Só consultas parametrizadas (Drizzle `sql`). RLS por empresa testado direto no banco, com falha fechada. Constraint de exclusão contra horário duplo, testada sem passar pela API. Usuário da aplicação sem BYPASSRLS e com permissões por coluna (`isolation.test.ts`, `booking.test.ts`). |
+| 6 | Migrations e rollback | VERDE | Migrations versionadas com checksum; rollback protegido que exige confirmação se houver dados; reaplicação (`ops.test.ts`). |
+| 7 | Controle de acesso e sessões | VERDE | RBAC dono/funcionário, IDOR → 404, isolamento entre empresas pela API e pelo banco. Sessões com expiração por inatividade e absoluta, revogação, anti-fixation. Corrida entre dois donos corrigida (R10). |
+| 8 | Secrets | **AMARELO** | Chaves fora do git (`.secrets/`, `.env` ignorados; varredura sem segredos versionados). Rotação de chave de cifra testada. Falta cofre de segredos de produção (depende da hospedagem). |
+| 9 | CORS e APIs | VERDE | Sem CORS para outras origens; CSRF por cabeçalho próprio + Origin + Sec-Fetch-Site (`auth.test.ts`). Erros genéricos sem stack (`ops.test.ts`). |
+| 10 | Logs e auditoria | VERDE | Trilha de auditoria encadeada por HMAC, adulteração detectada (`admin.test.ts`). Telefone sempre mascarado. Logs de erro sem parâmetros SQL em todos os pontos (R9 e rodada 2). Pendência S3: auditoria cresce com pedidos sem login. |
+| 11 | Backups | VERDE (local) | Backup cifrado; restauração num banco separado com as mesmas contagens; adulteração e chave errada recusadas; retenção (`ops.test.ts`). Ainda não há agenda automática nem cópia fora da máquina. |
+| 12 | Criptografia | VERDE | AES-256-GCM com AAD, HMAC, TOTP (biblioteca `otpauth`); nada de algoritmo próprio (`unit.test.ts`). Telefone cifrado no banco (`booking.test.ts`). |
+| 13 | Dependências e SBOM | VERDE | `npm audit`: 0 vulnerabilidades. Versões fixas. Uma correção de `glob` na cadeia do service worker (override, com build e e2e de novo). SBOM gerado. |
+| 14 | PMP | **CINZA** | O significado de "PMP" não foi definido pelo Lucas. Pelas regras, não foi inventado. Aguarda definição. |
+| 15 | Monitoramento | **AMARELO** | `/health/live`, `/health/ready` (consulta o banco) e métricas protegidas por token (`ops.test.ts`). Falta alerta externo e painel; depende da hospedagem. |
+| 16 | Recuperação de desastres | **AMARELO** | Restauração testada localmente (`ops.test.ts`); guia de restauração em `docs/05-como-abrir-e-testar.md`. Faltam RTO/RPO combinados e ensaio completo num servidor novo. |
+
+### Camadas adicionais aplicáveis
+
+| Camada | Estado | Nota |
+|---|---|---|
+| OWASP Top 10 / API Top 10 / ASVS (itens aplicáveis) | AMARELO | Cobertos pelos testes acima. Não houve verificação formal item a item do ASVS. |
+| CWE Top 25 (injeção, XSS, CSRF, IDOR, upload, race) | VERDE | Testes nas fases 4, 5, 7 e 9, e as corridas R3, R6, R10 e corrida de agendamento. |
+| Concorrência e race conditions | VERDE | 8 clientes no mesmo horário → 1 consegue; OTP, TOTP e donos em paralelo. |
+| Uploads | VERDE | Só PNG/JPEG/WebP reais, tamanho máximo; SVG recusado. Pendência S5: dimensões em pixels. |
+| SSRF | VERDE | O único acesso externo é o provedor WhatsApp, com host fixo (`unit.test.ts`). |
+| Cache / service worker | VERDE | `index.html` guardado offline com a CSP certa (R9). Arquivos com hash ficam em cache imutável. |
+| Cookies | VERDE | HttpOnly, SameSite, separados por empresa. Em produção também `Secure`. |
+| LGPD | VERDE | Consentimento antes de agendar, exportar dados, apagar conta (`booking.test.ts`). Telefone cifrado. |
+| Negação de serviço | AMARELO | Limites, teto global com espera curta (R13), corpo máximo. Pendências S3 na seção 5. |
+| MASVS (app móvel) | CINZA | O app (Capacitor) ainda não foi gerado. |
+| Containers, IaC, DNS, deploy, hardening do SO | CINZA | Não se aplicam ainda: não há servidor de produção. |
+| Teste de carga | CINZA | Não executado. Só concorrência pontual nos testes. |
+
+## 4. Revisão adversarial e ciclo de contradição
+
+**Como foi feita (limite declarado):** o roteiro pede 50 agentes. Aqui foram usados:
+- 1 agente revisor independente, somente leitura, com escopo completo e a versão exata do código;
+- o ciclo de contradição, feito pela sessão principal: cada achado foi confirmado ou refutado lendo o código e escrevendo um teste;
+- uma 2ª rodada, em que o revisor recebeu as correções e tentou quebrá-las.
+
+É uma equipe reduzida. Ela **não** substitui os 50 papéis do roteiro; uma revisão maior continua recomendada.
+
+### Rodada 1: 13 achados
+
+| Achado | Sev. | Resultado | Teste que reproduziu |
+|---|---|---|---|
+| Limite por IP driblado trocando IPv6 dentro do mesmo /64 | S2 | Confirmado e corrigido (agrupamento /64) | R1 |
+| Espera de 60 s gastava a cota do número (bloqueio de 1 h) | S3 | Confirmado e corrigido | R2 |
+| Descobrir quem é da equipe pelo tempo de resposta e pelo erro 502 | S3 | Confirmado e corrigido (envio em 2º plano) | R5 |
+| Bloqueio do TOTP furado com tentativas simultâneas | S3 | Confirmado e corrigido (trava) | R6 (9 de 20 eram avaliadas) |
+| Teto global podia estourar em paralelo | S4 | Não reproduziu com 15 pedidos; trava adicionada como reforço | R3 |
+| Falha do provedor devolvia a cota da empresa | S4 | Confirmado e corrigido | R4 |
+| Erro do banco gravava parâmetros SQL no log | S4 | Confirmado (**pior** que o relatado: os dados estavam no texto da mensagem) e corrigido | R9 |
+| `\r` em nomes injetava linhas no arquivo .ics | S4 | Confirmado e corrigido (API recusa; .ics escapa) | R7 + teste web |
+| `/index.html` servido com CSP errada para o app offline | S4 | Confirmado e corrigido | R9 |
+| Caracteres invisíveis/de direção nos nomes | S5 | Confirmado e corrigido | R7 |
+| Marcar "atendido/faltou" antes do horário | S5 | Confirmado e corrigido | R8 |
+| URIError no 404 com URL mal codificada | S5 | **Refutado** (o Fastify recusa antes; teste mostra que não é 500) | R9 |
+| Empresa sem dono | S5 | Refutado em sequência; **contestado** na rodada 2 (ver abaixo) | R10 |
+
+### Rodada 2: o revisor tentou quebrar as correções
+
+| Achado | Sev. | Resultado | Teste |
+|---|---|---|---|
+| Espera de 60 s ainda gastava cota com 5 pedidos **simultâneos** | S3 | Confirmado e corrigido (conferida sob a trava do número) | R2b |
+| A nova trava global podia prender todas as conexões do banco | S3 | Confirmado e corrigido (espera máx. 1,5 s → 503; o resto do sistema responde) | R13 |
+| Dois donos desativando um ao outro ao mesmo tempo → empresa sem dono | S4 | Confirmado e corrigido (trava de todos os donos) | R10 |
+| Falha do envio em 2º plano era silenciosa | S4 | Confirmado e corrigido (log sem dados pessoais e evento de auditoria) | R11 |
+| Mais 2 pontos de log com parâmetros SQL (auditoria, limpeza) | S4 | Confirmado e corrigido | revisão de código |
+| IPv4 mapeado em hexadecimal caía numa chave comum | S5 | Confirmado e corrigido | R12 |
+| Mais caracteres invisíveis (U+2028/2029, U+061C, tags…) | S5 | Confirmado e corrigido | R7 |
+
+Depois de cada rodada, a suíte inteira, o typecheck, o build e o e2e rodaram de novo, sem regressão. Os testes da revisão também rodaram 2 vezes seguidas, para checar instabilidade.
+
+## 5. Vulnerabilidades e recomendações pendentes
+
+A pesquisa externa de comentários e relatos (seção 6 do roteiro) **não foi feita** nesta etapa. As recomendações abaixo vêm da revisão e da análise do código.
+
+| Sev. | Recomendação | Por que importa | Decisão |
+|---|---|---|---|
+| S3 | Prova anti-robô mais forte e ligada ao número/empresa (ou CAPTCHA acessível) | Com dificuldade 16, um robô resolve rápido; a prova pode ser usada para outro número | Fazer antes de ligar o WhatsApp real |
+| S3 | Bloqueio direcionado: alguém que sabe o número da vítima pode errar o código 5 vezes ou pedir outro código e atrapalhar o login dela | Negação de serviço contra uma pessoa | Avaliar backoff por número + aviso; v2 |
+| S3 | Auditoria cresce com pedidos sem login; conferir a cadeia lê tudo | Disco e tempo de verificação | Agregar eventos negados; verificar por trechos com âncora |
+| S3 | Reservar e cancelar repetidamente para segurar horários | Tira horários de clientes reais | Limite de cancelamentos por cliente/dia |
+| S3 | Agrupar também por /48 ou /56 (IPv6) com limite maior | Quem tem um /48 ainda tem 65 mil blocos /64 | Junto com o reforço anti-robô |
+| S4 | Recuo progressivo nas tentativas de código | Cerca de 50 palpites/dia por número; chance baixa, mas não zero | v2 |
+| S4 | Envio em 2º plano não é aguardado ao desligar o servidor | Um código de equipe pode não sair num reinício | Aguardar envios pendentes no `close` |
+| S5 | Conferir dimensões em pixels do logo | Imagem enorme em pixels com poucos bytes | v2 |
+| S5 | Sessão de cliente longa | Conveniência vs. risco em aparelho compartilhado | Avaliar prazo |
+| S5 | Apagar conta durante um agendamento em andamento | Corrida rara | v2 |
+| S5 | Horário de verão em casos extremos | O Brasil não usa horário de verão hoje; outros fusos podem usar | Já há teste básico com DST |
+
+## 6. Testes executados (15/12/2026)
+
+| Conjunto | Resultado |
+|---|---|
+| `packages/shared` (Vitest) | 8/8 |
+| `apps/api` (Vitest, PostgreSQL real `agendamentos_test`) | 111/111 em 7 arquivos |
+| `apps/web` (Vitest + jsdom) | 6/6 |
+| Ponta a ponta (Playwright: celular e computador) | 4/4 |
+| `npm run typecheck` | sem erros |
+| `npm audit` (produção e desenvolvimento) | 0 vulnerabilidades |
+
+**Não executados:**
+- teste de carga;
+- HTTPS real;
+- envio real pelo WhatsApp (proibido sem autorização);
+- app Android/iOS;
+- restauração num servidor novo;
+- pentest externo.
+
+## 7. Riscos residuais
+
+- **Custo de envio:** com o WhatsApp real, um ataque distribuído ainda pode gastar o orçamento diário da empresa e o teto global. O custo é limitado pelos tetos, mas nesse caso clientes legítimos ficam sem código até o dia seguinte.
+- **Infraestrutura:** tudo foi testado numa máquina local. Servidor, TLS, firewall, backups externos e monitoramento ainda não existem.
+- **Revisão:** foi feita com equipe reduzida (seção 4).
+
+## 8. PMP
+
+O roteiro manda "não inventar" o significado de PMP. A fase fica **CINZA** até o Lucas definir o que é.
+
+## 9. Próximos passos sugeridos, em ordem
+
+1. Definir PMP.
+2. Reforçar o anti-robô (S3) e os limites por bloco IPv6 maior.
+3. Escolher a hospedagem: HTTPS, cofre de segredos, backup externo e alertas.
+4. Conta WhatsApp Business e template de autenticação aprovado; teste real **somente com autorização do Lucas**.
+5. Nova rodada de revisão com mais agentes e teste de carga.
+6. Gerar os apps com Capacitor e aplicar o MASVS.
+
+## 10. Parecer de prontidão
+
+**Pronto para demonstração e testes locais. Não pronto para produção.** Os bloqueios são:
+- HTTPS e infraestrutura;
+- envio real de código;
+- as pendências S3 de abuso, que precisam estar resolvidas antes de pagar por mensagens.

@@ -1,5 +1,5 @@
 // Login sem senha: código de 6 dígitos enviado por WhatsApp.
-// Regras (requisitos do projeto): validade 5 min, no máx. 5 tentativas, uso único, guardado só como hash
+// Regras do projeto: validade 5 min, no máx. 5 tentativas, uso único, guardado só como hash
 // (HMAC com "pepper" do servidor: um vazamento do banco não permite testar os 10^6 códigos offline),
 // limites por número, por IP, por empresa e global, só celulares do Brasil por padrão.
 import crypto from 'node:crypto';

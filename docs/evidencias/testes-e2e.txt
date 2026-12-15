@@ -1,0 +1,17 @@
+
+> sistema-agendamentos@0.1.0 test:e2e
+> npm run test:e2e -w @agenda/web
+
+
+> @agenda/web@0.1.0 test:e2e
+> playwright test
+
+
+Running 4 tests using 1 worker
+
+  ok 1 [celular] › e2e\fluxos.spec.ts:33:1 › cliente agenda, remarca e cancela sem senha (1.8s)
+  ok 2 [celular] › e2e\fluxos.spec.ts:90:1 › dono entra no painel com código + autenticador e personaliza (1.6s)
+  ok 3 [desktop] › e2e\fluxos.spec.ts:33:1 › cliente agenda, remarca e cancela sem senha (1.6s)
+  ok 4 [desktop] › e2e\fluxos.spec.ts:90:1 › dono entra no painel com código + autenticador e personaliza (1.5s)
+
+  4 passed (12.0s)

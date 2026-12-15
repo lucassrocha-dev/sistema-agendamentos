@@ -1,0 +1,15 @@
+
+ RUN  v5.1.2 E:/PROJETOS/sistema-agendamentos/apps/web
+
+ ✓ src/ui.test.tsx > tema por empresa > usa o padrão quando não há tema 2ms
+ ✓ src/ui.test.tsx > tema por empresa > ignora cores e opções inválidas (não deixa CSS arbitrário entrar) 1ms
+ ✓ src/ui.test.tsx > tema por empresa > escolhe texto legível sobre a cor da marca 0ms
+ ✓ src/ui.test.tsx > máscara do celular > formata enquanto digita e limita a 11 dígitos 0ms
+ ✓ src/ui.test.tsx > login por código > recusa número inválido sem pedir código à API 70ms
+ ✓ src/ui.test.tsx > arquivo de calendário (.ics) > quebra de linha em qualquer forma não cria linha nova (revisão R7) 1ms
+
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  02:06:36
+   Duration  1.94s (environment 77%, import 16%, tests 4%, transform 2%)
+
