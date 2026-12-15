@@ -156,3 +156,44 @@ test('dono entra no painel com código + autenticador e personaliza', async ({ p
   await expect(page.getByText('Segundo parágrafo.')).toBeVisible();
   await expect(page.getByRole('link', { name: /Hidratação express/ })).toBeVisible();
 });
+
+test('apresentação animada e bolha em todo toque (e nada se mexe com "menos movimento")', async ({ page }, info) => {
+  const p = plan(info.project.name);
+  await page.goto(`/${p.book}`);
+  await expect(page.getByRole('heading', { name: 'Serviços' })).toBeVisible();
+  await page.waitForTimeout(900); // abertura termina
+  await page.screenshot({ path: info.outputPath('apresentacao.png') });
+
+  // O resto da página aparece conforme a pessoa rola: ao chegar no fim, "Onde estamos" está inteiro na tela.
+  const onde = page.locator('section', { has: page.getByRole('heading', { name: 'Onde estamos' }) });
+  await page.mouse.wheel(0, 4000);
+  await page.waitForTimeout(400);
+  await expect.poll(() => onde.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  await page.screenshot({ path: info.outputPath('apresentacao-fim.png') });
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  // Toque no botão principal: a bolha nasce dentro dele.
+  const cta = page.getByRole('link', { name: 'Agendar horário' });
+  const box = (await cta.boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(cta.locator('.ripple')).toHaveCount(1);
+  await page.waitForTimeout(90);
+  await page.screenshot({ path: info.outputPath('bolha.png'), clip: { x: Math.max(0, box.x - 20), y: Math.max(0, box.y - 20), width: box.width + 40, height: box.height + 40 } });
+  await page.mouse.up();
+  await expect(cta.locator('.ripple')).toHaveCount(0, { timeout: 2000 });
+
+  // Quem pediu "menos movimento" no aparelho: sem bolha e sem animação de entrada.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/${p.book}/agendar`);
+  const first = page.getByRole('heading', { name: 'O que você quer agendar?' });
+  await expect(first).toBeVisible();
+  const btn = page.getByRole('button', { name: p.service });
+  const b2 = (await btn.boundingBox())!;
+  await page.mouse.move(b2.x + 10, b2.y + 10);
+  await page.mouse.down();
+  await expect(btn.locator('.ripple')).toHaveCount(0);
+  await page.mouse.up();
+  const dur = await page.locator('section').first().evaluate((el) => parseFloat(getComputedStyle(el).animationDuration));
+  expect(dur).toBeLessThan(0.01);
+});

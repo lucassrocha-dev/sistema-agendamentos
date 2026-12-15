@@ -79,14 +79,14 @@ function Booking({ tenant }: { tenant: TenantPublicDto }) {
       {notice && <div className="my-3"><Notice tone="error">{notice}</Notice></div>}
 
       {step === 'service' && (
-        <section aria-labelledby="h-service" className="flex flex-col gap-3 pt-2">
+        <section aria-labelledby="h-service" className="flex flex-col gap-3 pt-2 animate-enter">
           <h2 id="h-service" className="text-xl font-bold">O que você quer agendar?</h2>
           {bookable.length === 0 && <Notice>Esta empresa ainda não abriu horários pela internet.</Notice>}
-          <ul className="flex flex-col gap-2.5">
+          <ul className="flex flex-col gap-2.5 stagger">
             {bookable.map((s) => (
               <li key={s.id}>
                 <button type="button" onClick={() => chooseService(s.id)}
-                  className="w-full text-left rounded-ui bg-surface border border-line px-4 py-4 flex items-center gap-4 hover:border-brand focus-visible:border-brand">
+                  className="lift w-full text-left rounded-ui bg-surface border border-line px-4 py-4 flex items-center gap-4 hover:border-brand focus-visible:border-brand">
                   <span className="flex-1 min-w-0">
                     <span className="block font-bold text-[1.08rem]">{s.name}</span>
                     {s.description && <span className="block text-muted text-[0.93rem] leading-snug">{s.description}</span>}
@@ -104,9 +104,9 @@ function Booking({ tenant }: { tenant: TenantPublicDto }) {
       )}
 
       {step === 'pro' && service && (
-        <section aria-labelledby="h-pro" className="flex flex-col gap-3">
+        <section aria-labelledby="h-pro" className="flex flex-col gap-3 animate-enter">
           <h2 id="h-pro" className="text-xl font-bold">Com quem?</h2>
-          <ul className="flex flex-col gap-2.5">
+          <ul className="flex flex-col gap-2.5 stagger">
             <li>
               <button type="button" onClick={() => { setProId(null); setStep('time'); }}
                 className="w-full text-left rounded-ui bg-brand-soft px-4 py-4 hover:outline hover:outline-brand">
@@ -117,7 +117,7 @@ function Booking({ tenant }: { tenant: TenantPublicDto }) {
             {pros.map((p) => (
               <li key={p.id}>
                 <button type="button" onClick={() => { setProId(p.id); setStep('time'); }}
-                  className="w-full text-left rounded-ui bg-surface border border-line px-4 py-4 flex items-center gap-4 hover:border-brand">
+                  className="lift w-full text-left rounded-ui bg-surface border border-line px-4 py-4 flex items-center gap-4 hover:border-brand">
                   <span aria-hidden className="size-11 rounded-full bg-accent text-on-accent grid place-items-center font-bold">{p.name[0]}</span>
                   <span className="flex-1">
                     <span className="block font-bold text-[1.08rem]">{p.name}</span>
@@ -131,7 +131,7 @@ function Booking({ tenant }: { tenant: TenantPublicDto }) {
       )}
 
       {step === 'time' && service && (
-        <section aria-labelledby="h-time" className="flex flex-col gap-3">
+        <section aria-labelledby="h-time" className="flex flex-col gap-3 animate-enter">
           <h2 id="h-time" className="text-xl font-bold">Escolha o dia e a hora</h2>
           <p className="text-muted -mt-2">{service.name}{pro ? ` com ${pro.name}` : ''}</p>
           <TimePicker tenant={tenant} serviceId={service.id} professionalId={proId} selected={slot} onPick={setSlot} />
@@ -145,7 +145,7 @@ function Booking({ tenant }: { tenant: TenantPublicDto }) {
       )}
 
       {step === 'login' && (
-        <section aria-labelledby="h-login" className="flex flex-col gap-3">
+        <section aria-labelledby="h-login" className="flex flex-col gap-3 animate-enter">
           <h2 id="h-login" className="text-xl font-bold">Falta pouco</h2>
           <PhoneLogin slug={tenant.slug} purpose="customer"
             intro={<p className="text-muted -mt-1">Confirme seu celular. Não precisa de senha.</p>}
@@ -232,7 +232,7 @@ export function TimePicker({ tenant, serviceId, professionalId, selected, onPick
   return (
     <div className="flex flex-col gap-4">
       <div className="-mx-4 px-4 overflow-x-auto no-scrollbar" role="radiogroup" aria-label="Dia">
-        <div className="flex gap-2 w-max pb-1">
+        <div className="flex gap-2 w-max pb-1 stagger">
           {keys.map((d) => {
             const n = days[d]!.length;
             const on = d === day;
@@ -260,7 +260,7 @@ export function TimePicker({ tenant, serviceId, professionalId, selected, onPick
         {groups.filter(([, g]) => g.length).map(([label, g]) => (
           <div key={label}>
             <h3 className="text-sm font-semibold text-muted mb-2">{label}</h3>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-4 gap-2 stagger">
               {g.map((s) => {
                 const on = selected?.startsAt === s.startsAt;
                 return (

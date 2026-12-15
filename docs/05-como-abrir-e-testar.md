@@ -29,8 +29,9 @@ Depois abra no navegador **`http://localhost:5173`** (use `localhost`, não `127
 
 | O quê | Endereço |
 |---|---|
-| Agendar no Studio Aurora | http://localhost:5173/studio-aurora |
-| Agendar na Barbearia Norte | http://localhost:5173/barbearia-norte |
+| Página do Studio Aurora (apresentação) | http://localhost:5173/studio-aurora |
+| Agendar direto no Studio Aurora | http://localhost:5173/studio-aurora/agendar |
+| Página da Barbearia Norte | http://localhost:5173/barbearia-norte |
 | Meus horários | http://localhost:5173/studio-aurora/meus-horarios |
 | Painel do Studio Aurora | http://localhost:5173/studio-aurora/painel (dona: `(11) 99000-0001`) |
 | Painel da Barbearia Norte | http://localhost:5173/barbearia-norte/painel (dono: `(21) 99000-0002`) |

@@ -28,13 +28,13 @@ export function BrandHeader({ tenant, compact = false, right, children, home }: 
         banner ? 'text-white min-h-56 flex flex-col justify-between bg-[#1b1b1f]' : 'bg-brand text-on-brand')}>
         {banner ? (
           <>
-            <img src={banner} alt="" className="absolute inset-0 -z-10 size-full object-cover" />
+            <img src={banner} alt="" className="absolute inset-0 -z-10 size-full object-cover animate-settle" />
             <span aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-black/75 via-black/35 to-black/10" />
           </>
         ) : (
           <>
-            <span aria-hidden className="absolute -right-10 -top-12 size-44 rounded-full bg-accent opacity-90" />
-            <span aria-hidden className="absolute right-16 top-20 size-10 rounded-full border-[3px] border-on-brand/40" />
+            <span aria-hidden className="absolute -right-10 -top-12 size-44 rounded-full bg-accent opacity-90 animate-pop [animation-duration:700ms]" />
+            <span aria-hidden className="absolute right-16 top-20 size-10 rounded-full border-[3px] border-on-brand/40 animate-pop [animation-delay:160ms]" />
           </>
         )}
         <div className="relative flex items-start justify-between gap-3">
@@ -44,11 +44,11 @@ export function BrandHeader({ tenant, compact = false, right, children, home }: 
           {right && <div className="rounded-full bg-surface text-ink px-4 py-2 text-[0.95rem] font-semibold shadow-sm [&_a]:no-underline">{right}</div>}
         </div>
         <div className="relative">
-          <h1 className={cx('mt-6 text-[2.15rem] font-extrabold leading-[1.05] tracking-tight', banner && '[text-shadow:0_2px_12px_rgb(0_0_0/0.35)]')}>
+          <h1 className={cx('mt-6 text-[2.15rem] font-extrabold leading-[1.05] tracking-tight animate-rise', banner && '[text-shadow:0_2px_12px_rgb(0_0_0/0.35)]')}>
             {home ? <Link to={home} className="hover:underline underline-offset-4">{tenant.name}</Link> : tenant.name}
           </h1>
-          {tenant.tagline && <p className="mt-2 text-[1.02rem] leading-snug opacity-90 max-w-[30ch]">{tenant.tagline}</p>}
-          {children}
+          {tenant.tagline && <p className="mt-2 text-[1.02rem] leading-snug opacity-90 max-w-[30ch] animate-rise [animation-delay:90ms]">{tenant.tagline}</p>}
+          {children && <div className="animate-rise [animation-delay:180ms]">{children}</div>}
         </div>
       </header>
     );
@@ -96,7 +96,7 @@ export function Button({ variant = 'primary', busy, block, className, children, 
 
 export function Notice({ tone = 'info', children }: { tone?: 'info' | 'error' | 'test'; children: ReactNode }) {
   return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={cx('rounded-ui px-4 py-3 text-[0.95rem] leading-snug',
+    <div role={tone === 'error' ? 'alert' : 'status'} className={cx('rounded-ui px-4 py-3 text-[0.95rem] leading-snug animate-enter',
       tone === 'error' && 'bg-[#fde8e8] text-[#7a1116]', tone === 'info' && 'bg-brand-soft', tone === 'test' && 'bg-accent text-on-accent')}>
       {children}
     </div>
@@ -246,8 +246,8 @@ export function Confirm({ open, onOpenChange, title, body, action, tone = 'dange
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/45" />
-        <Dialog.Content className="fixed inset-x-3 bottom-3 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[420px] rounded-ui bg-surface text-ink p-6 flex flex-col gap-4 shadow-2xl"
+        <Dialog.Overlay className="fixed inset-0 bg-black/45 animate-overlay" />
+        <Dialog.Content className="fixed inset-x-3 bottom-3 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[420px] rounded-ui bg-surface text-ink p-6 flex flex-col gap-4 shadow-2xl animate-sheet"
           style={{ fontFamily: 'var(--font)' }}>
           <Dialog.Title className="text-xl font-bold">{title}</Dialog.Title>
           <Dialog.Description asChild><div className="text-muted">{body}</div></Dialog.Description>

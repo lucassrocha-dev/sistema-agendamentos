@@ -11,10 +11,13 @@ Ambiente dos testes: Windows 11, PostgreSQL 17.12 local (só 127.0.0.1), Node 26
 - A v1 roda localmente:
   - agendamento pelo cliente (serviço → profissional → horário → código → confirmado);
   - remarcar e cancelar;
-  - painel da empresa (serviços, preços, profissionais, expediente, folgas, aparência, equipe, auditoria);
+  - página de apresentação da empresa como primeira tela (banner trocável, quem somos, serviços, equipe, endereço com mapa);
+  - painel da empresa (serviços, preços, profissionais, expediente, folgas, aparência, equipe, auditoria),
+    incluindo marcar e cancelar horários manualmente;
+  - animações em todo o site e efeito "bolha" em todos os toques, desligados para quem ativa "reduzir movimento";
   - login sem senha por código (provedor simulado) e autenticador (TOTP) para dono e funcionários.
 - Todos os testes automatizados passam:
-  - 135 testes no total: 8 do pacote compartilhado, 117 da API, 6 da interface e 4 de ponta a ponta;
+  - 149 testes no total: 8 do pacote compartilhado, 126 da API, 9 da interface e 6 de ponta a ponta;
   - os testes de ponta a ponta rodam em tela de celular e de computador.
 - A revisão adversarial teve 2 rodadas:
   - nenhuma falha crítica (S0) ou muito alta (S1) foi encontrada;

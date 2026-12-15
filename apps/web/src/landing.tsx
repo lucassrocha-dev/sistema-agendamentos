@@ -33,7 +33,7 @@ function Landing({ tenant }: { tenant: TenantPublicDto }) {
       </BrandHeader>
 
       {paragraphs.length > 0 && (
-        <section aria-labelledby="h-sobre" className="pt-7">
+        <section aria-labelledby="h-sobre" className="pt-7 reveal">
           <h2 id="h-sobre" className="text-xl font-bold">Quem somos</h2>
           <div className="mt-2 flex flex-col gap-3 text-[1.02rem] leading-relaxed max-w-[60ch]">
             {paragraphs.map((p, i) => <p key={i} className="whitespace-pre-line">{p}</p>)}
@@ -41,7 +41,7 @@ function Landing({ tenant }: { tenant: TenantPublicDto }) {
         </section>
       )}
 
-      <section aria-labelledby="h-servicos" className="pt-8">
+      <section aria-labelledby="h-servicos" className="pt-8 reveal">
         <div className="flex items-baseline justify-between gap-3">
           <h2 id="h-servicos" className="text-xl font-bold">Serviços</h2>
           {from !== null && <span className="text-sm text-muted">a partir de {formatPrice(from)}</span>}
@@ -49,10 +49,10 @@ function Landing({ tenant }: { tenant: TenantPublicDto }) {
         {services.length === 0
           ? <p className="mt-2 text-muted">Em breve, horários pela internet.</p>
           : (
-            <ul className="mt-3 flex flex-col divide-y divide-line rounded-ui border border-line bg-surface overflow-hidden">
+            <ul className="mt-3 flex flex-col divide-y divide-line rounded-ui border border-line bg-surface overflow-hidden stagger">
               {services.map((s) => (
                 <li key={s.id}>
-                  <Link to={`${book}?servico=${s.id}`} className="flex items-center gap-4 px-4 py-4 hover:bg-brand-soft focus-visible:bg-brand-soft">
+                  <Link to={`${book}?servico=${s.id}`} className="flex items-center gap-4 px-4 py-4 transition-colors hover:bg-brand-soft focus-visible:bg-brand-soft">
                     <span className="flex-1 min-w-0">
                       <span className="block font-bold text-[1.05rem]">{s.name}</span>
                       {s.description && <span className="block text-muted text-[0.93rem] leading-snug">{s.description}</span>}
@@ -70,11 +70,11 @@ function Landing({ tenant }: { tenant: TenantPublicDto }) {
       </section>
 
       {tenant.professionals.length > 0 && (
-        <section aria-labelledby="h-equipe" className="pt-8">
+        <section aria-labelledby="h-equipe" className="pt-8 reveal">
           <h2 id="h-equipe" className="text-xl font-bold">Quem vai te atender</h2>
-          <ul className="mt-3 grid grid-cols-2 gap-2.5">
+          <ul className="mt-3 grid grid-cols-2 gap-2.5 stagger">
             {tenant.professionals.map((p) => (
-              <li key={p.id} className="rounded-ui bg-surface border border-line p-3.5">
+              <li key={p.id} className="lift rounded-ui bg-surface border border-line p-3.5">
                 <span aria-hidden className="grid size-11 place-items-center rounded-full bg-brand text-on-brand font-bold">{p.name.charAt(0).toUpperCase()}</span>
                 <span className="mt-2 block font-bold leading-tight">{p.name}</span>
                 {p.bio && <span className="block text-muted text-sm leading-snug">{p.bio}</span>}
@@ -85,7 +85,7 @@ function Landing({ tenant }: { tenant: TenantPublicDto }) {
       )}
 
       {(tenant.address || tel) && (
-        <section aria-labelledby="h-onde" className="pt-8">
+        <section aria-labelledby="h-onde" className="pt-8 reveal">
           <h2 id="h-onde" className="text-xl font-bold">Onde estamos</h2>
           <div className="mt-3 rounded-ui bg-brand-soft p-4 flex flex-col gap-3">
             {tenant.address && <p className="text-[1.02rem] leading-snug font-semibold">{tenant.address}</p>}

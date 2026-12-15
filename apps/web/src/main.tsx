@@ -3,6 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import App from './App.tsx';
 import './index.css';
+import { installRipple } from './ripple.ts';
+
+// Bolha em todos os toques do site (uma vez só, para todas as telas).
+installRipple();
 
 // Rede de segurança: um erro inesperado de tela vira uma mensagem clara, nunca uma página em branco.
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {

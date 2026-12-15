@@ -106,7 +106,7 @@ function Mine({ tenant }: { tenant: TenantPublicDto }) {
           {me.past.length > 0 && (
             <section aria-labelledby="h-past" className="flex flex-col gap-2">
               <h3 id="h-past" className="text-lg font-bold">Anteriores</h3>
-              <ul className="flex flex-col divide-y divide-line rounded-ui bg-surface border border-line">
+              <ul className="flex flex-col divide-y divide-line rounded-ui bg-surface border border-line stagger">
                 {me.past.map((a) => (
                   <li key={a.id} className="px-4 py-3 flex justify-between gap-3 text-[0.95rem]">
                     <span><span className="font-semibold">{a.serviceName}</span><span className="block text-muted">{new Intl.DateTimeFormat('pt-BR', { timeZone: tenant.timezone, dateStyle: 'short', timeStyle: 'short' }).format(new Date(a.startsAt))}</span></span>

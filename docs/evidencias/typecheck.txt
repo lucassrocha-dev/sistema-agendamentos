@@ -14,4 +14,3 @@
 > @agenda/web@0.1.0 typecheck
 > tsc -p tsconfig.json
 
-exit typecheck 0

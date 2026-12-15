@@ -235,7 +235,7 @@ function AgendaTab({ tenant, base }: { tenant: TenantPublicDto; base: string }) 
       {!items ? <Spinner /> : (
         <>
           <p className="text-muted">{booked.length === 0 ? 'Nenhum atendimento marcado neste dia.' : `${booked.length} atendimento${booked.length > 1 ? 's' : ''} marcado${booked.length > 1 ? 's' : ''}, ${formatPrice(booked.reduce((s, a) => s + a.priceCents, 0))} previstos.`}</p>
-          <ul className="flex flex-col gap-2">
+          <ul className="flex flex-col gap-2 stagger">
             {shown.map((a) => (
               <li key={a.id} className={cx('rounded-ui bg-surface border border-line flex flex-wrap items-center gap-x-4 gap-y-2 p-4', a.status !== 'booked' && 'opacity-60')}>
                 <span className="font-extrabold text-xl tabular-nums w-24 leading-tight">{time(a.startsAt)}<span className="block text-muted font-normal text-sm">até {time(a.endsAt)}</span></span>
@@ -295,7 +295,7 @@ function ManualBooking({ tenant, base, onCancel, onDone }: {
 
   if (services.length === 0) return <Notice>Cadastre um serviço e quem o faz (em Serviços e Profissionais) para marcar horários.</Notice>;
   return (
-    <section aria-labelledby="h-manual" className="rounded-ui border border-line bg-surface p-4 sm:p-5 flex flex-col gap-4">
+    <section aria-labelledby="h-manual" className="rounded-ui border border-line bg-surface p-4 sm:p-5 flex flex-col gap-4 animate-sheet">
       <div className="flex items-center justify-between gap-3">
         <h3 id="h-manual" className="text-lg font-bold">Marcar horário para um cliente</h3>
         <Button variant="ghost" onClick={onCancel}>Fechar</Button>
@@ -657,7 +657,7 @@ function AppearanceTab({ tenant, base, onChange }: { tenant: TenantPublicDto; ba
           <Field id="st-addr" label="Endereço"><input id="st-addr" className={inputCls} maxLength={200} value={s.address} onChange={(e) => setS({ ...s, address: e.target.value })} /></Field>
           <Field id="st-tel" label="Telefone de contato"><input id="st-tel" className={inputCls} maxLength={20} value={s.contactPhone} onChange={(e) => setS({ ...s, contactPhone: e.target.value.replace(/[^0-9 +()-]/g, '') })} /></Field>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="min-h-12 px-5 rounded-ui bg-brand-soft font-semibold grid place-items-center cursor-pointer">
+            <label data-ripple className="min-h-12 px-5 rounded-ui bg-brand-soft font-semibold grid place-items-center cursor-pointer">
               {s.hasLogo ? 'Trocar logo' : 'Enviar logo'}
               <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void upload('logo', e.target.files?.[0]); e.target.value = ''; }} />
             </label>
@@ -670,7 +670,7 @@ function AppearanceTab({ tenant, base, onChange }: { tenant: TenantPublicDto; ba
           <p className="text-muted -mt-1">É a primeira tela do seu link: banner, quem vocês são, serviços e endereço.
             {' '}<a className="underline underline-offset-4 font-semibold text-ink" href={`/${s.slug}`} target="_blank" rel="noopener">Ver a página</a></p>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="min-h-12 px-5 rounded-ui bg-brand-soft font-semibold grid place-items-center cursor-pointer">
+            <label data-ripple className="min-h-12 px-5 rounded-ui bg-brand-soft font-semibold grid place-items-center cursor-pointer">
               {s.hasBanner ? 'Trocar banner' : 'Enviar banner'}
               <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void upload('banner', e.target.files?.[0]); e.target.value = ''; }} />
             </label>
