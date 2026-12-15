@@ -1,0 +1,40 @@
+{
+  "name": "sistema-agendamentos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sistema de agendamentos white-label: o cliente agenda em poucos toques e entra pelo celular com um código enviado por WhatsApp",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "db:setup": "node apps/api/scripts/setup-db.ts",
+    "migrate": "npm run migrate -w @agenda/api",
+    "migrate:down": "npm run migrate:down -w @agenda/api",
+    "seed:demo": "npm run seed:demo -w @agenda/api",
+    "tenant:create": "npm run tenant:create -w @agenda/api --",
+    "dev:api": "npm run dev -w @agenda/api",
+    "dev:web": "npm run dev -w @agenda/web",
+    "build": "npm run build -w @agenda/web",
+    "start": "npm run start -w @agenda/api",
+    "typecheck": "npm run typecheck -w @agenda/shared && npm run typecheck -w @agenda/api && npm run typecheck -w @agenda/web",
+    "test": "npm run test -w @agenda/shared && npm run test -w @agenda/api && npm run test -w @agenda/web",
+    "test:e2e": "npm run test:e2e -w @agenda/web",
+    "backup": "npm run backup -w @agenda/api --",
+    "restore": "npm run restore -w @agenda/api --",
+    "audit:deps": "npm audit --omit=dev",
+    "sbom": "npm sbom --sbom-format cyclonedx --omit=dev"
+  },
+  "author": "Lucas Rocha (https://github.com/lucassrocha-dev)",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

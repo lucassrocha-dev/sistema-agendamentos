@@ -1,0 +1,32 @@
+{
+  "name": "@agenda/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=.env --watch src/server.ts",
+    "start": "node --env-file=.env src/server.ts",
+    "migrate": "node --env-file=.env scripts/migrate.ts up",
+    "migrate:down": "node --env-file=.env scripts/migrate.ts down",
+    "seed:demo": "node --env-file=.env scripts/seed-demo.ts",
+    "tenant:create": "node --env-file=.env scripts/tenant-create.ts",
+    "backup": "node --env-file=.env scripts/backup.ts",
+    "restore": "node --env-file=.env scripts/restore.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@agenda/shared": "0.1.0",
+    "@fastify/rate-limit": "11.3.0",
+    "@fastify/static": "11.0.0",
+    "drizzle-orm": "0.45.4",
+    "fastify": "5.12.9",
+    "otpauth": "9.6.0",
+    "pg": "8.23.1",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@types/qrcode": "1.5.6"
+  }
+}

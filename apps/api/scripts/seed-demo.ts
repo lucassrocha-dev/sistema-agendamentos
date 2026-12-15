@@ -1,0 +1,52 @@
+// Dados de demonstração (fictícios) para abrir e testar: duas empresas com visuais diferentes.
+// Telefones sintéticos; o provedor simulado mostra o código na tela, nada é enviado.
+import { adminConfig, createTenant, withOwnerClient } from './lib.ts';
+
+const DEMOS = [
+  {
+    slug: 'studio-aurora', name: 'Studio Aurora', tagline: 'Cabelo, unhas e sobrancelhas com hora marcada',
+    ownerName: 'Ana (dona)', ownerPhone: '11990000001',
+    theme: { primary: '#7c3aed', accent: '#f59e0b', background: '#faf7ff', surface: '#ffffff', text: '#1c1530', font: 'jakarta', radius: 'round', mode: 'light' },
+    services: [['Corte feminino', 'Lavagem, corte e finalização', 60, 9000], ['Escova', 'Escova modeladora', 45, 6000],
+      ['Manicure', 'Cutilagem e esmaltação', 40, 4000], ['Design de sobrancelha', 'Com pinça e linha', 30, 4500]],
+    pros: [['Juliana', 'Cabeleireira há 10 anos', [0, 1]], ['Marcos', 'Especialista em cortes', [0, 1]], ['Bia', 'Manicure e designer', [2, 3]]],
+  },
+  {
+    slug: 'barbearia-norte', name: 'Barbearia Norte', tagline: 'Corte e barba sem fila',
+    ownerName: 'Carlos (dono)', ownerPhone: '21990000002',
+    theme: { primary: '#d4a24c', accent: '#e85d3a', background: '#121212', surface: '#1e1e1e', text: '#f5efe6', font: 'serif', radius: 'square', mode: 'dark' },
+    services: [['Corte', 'Máquina e tesoura', 30, 5000], ['Barba', 'Toalha quente e navalha', 30, 4000], ['Corte + barba', 'O combo completo', 60, 8000]],
+    pros: [['Rafa', 'Barbeiro', [0, 1, 2]], ['Diego', 'Barbeiro', [0, 1, 2]]],
+  },
+] as const;
+
+try {
+  const { cfg, url } = adminConfig();
+  await withOwnerClient(url, async (c) => {
+    for (const d of DEMOS) {
+      const exists = (await c.query('SELECT 1 FROM tenants WHERE slug = $1', [d.slug])).rowCount;
+      if (exists) { console.log(`${d.slug}: já existe, pulando`); continue; }
+      const { tenantId } = await createTenant(c, cfg, { ...d, theme: { ...d.theme }, inviteHours: 24 * 30 });
+      const sids: string[] = [];
+      for (const [i, [name, description, dur, price]] of d.services.entries()) {
+        sids.push((await c.query<{ id: string }>('INSERT INTO services (tenant_id, name, description, duration_min, price_cents, sort) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+          [tenantId, name, description, dur, price, i])).rows[0]!.id);
+      }
+      for (const [i, [name, bio, svc]] of d.pros.entries()) {
+        const pid = (await c.query<{ id: string }>('INSERT INTO professionals (tenant_id, name, bio, sort) VALUES ($1,$2,$3,$4) RETURNING id', [tenantId, name, bio, i])).rows[0]!.id;
+        for (const s of svc) await c.query('INSERT INTO professional_services (tenant_id, professional_id, service_id) VALUES ($1,$2,$3)', [tenantId, pid, sids[s]]);
+        for (let wd = 1; wd <= 6; wd++) {
+          // Seg–sex 9h–12h e 13h–19h; sábado 9h–14h.
+          const shifts = wd === 6 ? [[540, 840]] : [[540, 720], [780, 1140]];
+          for (const [s, e] of shifts) {
+            await c.query('INSERT INTO working_hours (tenant_id, professional_id, weekday, start_min, end_min) VALUES ($1,$2,$3,$4,$5)', [tenantId, pid, wd, s, e]);
+          }
+        }
+      }
+      console.log(`${d.slug}: criada → ${cfg.publicOrigin}/${d.slug}  (painel: /${d.slug}/painel, dono ${d.ownerPhone})`);
+    }
+  });
+} catch (err) {
+  console.error('Falha:', (err as Error).message);
+  process.exit(1);
+}

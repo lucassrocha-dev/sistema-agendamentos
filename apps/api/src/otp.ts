@@ -1,0 +1,132 @@
+// Login sem senha: código de 6 dígitos enviado por WhatsApp.
+// Regras (requisitos do projeto): validade 5 min, no máx. 5 tentativas, uso único, guardado só como hash
+// (HMAC com "pepper" do servidor: um vazamento do banco não permite testar os 10^6 códigos offline),
+// limites por número, por IP, por empresa e global, só celulares do Brasil por padrão.
+import crypto from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import type { Config } from './config.ts';
+import { hmac, randomDigits, safeEqual } from './crypto.ts';
+import { HttpError } from './http.ts';
+import { withPlatform, withTenant, type Db, type Tx } from './db/pool.ts';
+import type { WhatsAppProvider } from './whatsapp.ts';
+
+export type Purpose = 'customer' | 'staff';
+
+/** Índice cego do telefone dentro de uma empresa (empresas diferentes → valores diferentes). */
+export const phoneHashFor = (cfg: Config, tenantId: string, e164: string): string => hmac(cfg.lookupKey, `phone|${tenantId}|${e164}`);
+/** Índice cego global do telefone (só para limites entre empresas). */
+const phoneGlobalHash = (cfg: Config, e164: string): string => hmac(cfg.lookupKey, `phone-global|${e164}`);
+export const ipHashFor = (cfg: Config, ip: string): string => hmac(cfg.lookupKey, `ip|${ip}`);
+const codeHash = (cfg: Config, challengeId: string, code: string): string => hmac(cfg.otpPepper, `otp|${challengeId}|${code}`);
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+async function countEvents(tx: Tx, kind: string, key: string, sinceMs: number): Promise<number> {
+  const r = await tx.execute<{ n: string }>(sql`SELECT count(*) AS n FROM rate_events
+      WHERE kind = ${kind} AND key_hash = ${key} AND created_at > now() - make_interval(secs => ${sinceMs / 1000})`);
+  return Number(r.rows[0]?.n ?? 0);
+}
+
+function tooMany(retryAfterS: number, message = 'Muitos pedidos de código. Tente novamente mais tarde.') {
+  return new HttpError(429, 'rate_limited', message, { retryAfter: Math.max(1, Math.ceil(retryAfterS)) });
+}
+
+export interface RequestCodeInput {
+  tenant: { id: string; otpDailyBudget: number };
+  e164: string;
+  purpose: Purpose;
+  ip: string;
+  /** Para equipe: só envia se o número pertence a alguém da equipe (resposta idêntica nos dois casos). */
+  staffExists?: (tx: Tx, phoneHash: string) => Promise<boolean>;
+}
+
+export interface RequestCodeResult { expiresInS: number; resendInS: number; devCode?: string; delivered: boolean }
+
+export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvider, input: RequestCodeInput): Promise<RequestCodeResult> {
+  const ipHash = ipHashFor(cfg, input.ip);
+  const pg = phoneGlobalHash(cfg, input.e164);
+  const ph = phoneHashFor(cfg, input.tenant.id, input.e164);
+
+  // 1) Limites globais (entre empresas): IP, número e teto diário da plataforma.
+  await withPlatform(db, async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-ip:' + ipHash}))`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-phone:' + pg}))`);
+    if (await countEvents(tx, 'otp_all', 'all', DAY) >= cfg.otp.globalDaily) {
+      throw new HttpError(503, 'service_busy', 'Não conseguimos enviar códigos agora. Tente novamente mais tarde.', { retryAfter: 3600 });
+    }
+    if (await countEvents(tx, 'otp_ip', ipHash, HOUR) >= cfg.otp.perIpHour) throw tooMany(HOUR / 1000);
+    if (await countEvents(tx, 'otp_ip', ipHash, DAY) >= cfg.otp.perIpDay) throw tooMany(DAY / 1000);
+    if (await countEvents(tx, 'otp_phone', pg, HOUR) >= cfg.otp.perPhoneHour) throw tooMany(HOUR / 1000);
+    if (await countEvents(tx, 'otp_phone', pg, DAY) >= cfg.otp.perPhoneDay) throw tooMany(DAY / 1000);
+    // Conta a tentativa antes de enviar: falha no envio também consome cota (não dá para "testar de graça").
+    await tx.execute(sql`INSERT INTO rate_events (kind, key_hash) VALUES ('otp_ip', ${ipHash}), ('otp_phone', ${pg}), ('otp_all', 'all')`);
+  });
+
+  // 2) Limites da empresa + criação do desafio.
+  const id = crypto.randomUUID();
+  const code = randomDigits(6);
+  const shouldSend = await withTenant(db, input.tenant.id, async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-tenant:' + input.tenant.id}))`);
+    const last = await tx.execute<{ created_at: Date }>(sql`SELECT created_at FROM otp_challenges
+        WHERE tenant_id = ${input.tenant.id} AND phone_hash = ${ph} AND purpose = ${input.purpose}
+        ORDER BY created_at DESC LIMIT 1`);
+    const lastAt = last.rows[0]?.created_at;
+    if (lastAt) {
+      const wait = cfg.otp.resendCooldownMs - (Date.now() - new Date(lastAt).getTime());
+      if (wait > 0) throw tooMany(wait / 1000, 'Aguarde um pouquinho antes de pedir outro código.');
+    }
+    const used = await tx.execute<{ n: string }>(sql`SELECT count(*) AS n FROM otp_challenges
+        WHERE tenant_id = ${input.tenant.id} AND sent AND created_at > now() - interval '1 day'`);
+    if (Number(used.rows[0]?.n ?? 0) >= input.tenant.otpDailyBudget) {
+      throw new HttpError(503, 'service_busy', 'Não conseguimos enviar códigos agora. Tente novamente mais tarde.', { retryAfter: 3600 });
+    }
+    const send = input.purpose === 'customer' || (input.staffExists ? await input.staffExists(tx, ph) : false);
+    // Só o código mais recente vale.
+    await tx.execute(sql`UPDATE otp_challenges SET consumed_at = now()
+        WHERE tenant_id = ${input.tenant.id} AND phone_hash = ${ph} AND purpose = ${input.purpose} AND consumed_at IS NULL`);
+    await tx.execute(sql`INSERT INTO otp_challenges (id, tenant_id, phone_hash, purpose, code_hash, sent, expires_at, ip_hash)
+        VALUES (${id}, ${input.tenant.id}, ${ph}, ${input.purpose}, ${codeHash(cfg, id, code)}, ${send},
+                now() + make_interval(secs => ${cfg.otp.ttlMs / 1000}), ${ipHash})`);
+    return send;
+  });
+
+  if (shouldSend) {
+    try {
+      await provider.sendAuthCode(input.e164, code);
+    } catch {
+      await withTenant(db, input.tenant.id, (tx) => tx.execute(sql`UPDATE otp_challenges SET consumed_at = now(), sent = false WHERE id = ${id}`));
+      throw new HttpError(502, 'send_failed', 'Não conseguimos enviar o código pelo WhatsApp. Confira o número e tente de novo.');
+    }
+  }
+  const result: RequestCodeResult = { expiresInS: cfg.otp.ttlMs / 1000, resendInS: cfg.otp.resendCooldownMs / 1000, delivered: shouldSend };
+  // Só no modo simulado e fora de produção: mostra o código para quem está testando.
+  if (shouldSend && provider.name === 'simulated' && cfg.env !== 'production') result.devCode = code;
+  return result;
+}
+
+export type VerifyResult = { ok: true; phoneHash: string } | { ok: false; remaining: number };
+
+/** Confere o código. Atômico: incrementa tentativas e consome numa única linha por vez (sem corrida). */
+export async function verifyCode(db: Db, cfg: Config, tenantId: string, e164: string, purpose: Purpose, code: string): Promise<VerifyResult> {
+  const ph = phoneHashFor(cfg, tenantId, e164);
+  return withTenant(db, tenantId, async (tx) => {
+    const r = await tx.execute<{ id: string; code_hash: string; attempts: number }>(sql`
+        UPDATE otp_challenges SET attempts = attempts + 1
+        WHERE id = (SELECT id FROM otp_challenges
+                    WHERE tenant_id = ${tenantId} AND phone_hash = ${ph} AND purpose = ${purpose}
+                      AND consumed_at IS NULL AND expires_at > now()
+                    ORDER BY created_at DESC LIMIT 1)
+          AND attempts < ${cfg.otp.maxAttempts}
+        RETURNING id, code_hash, attempts`);
+    const row = r.rows[0];
+    if (!row) return { ok: false, remaining: 0 };
+    if (!/^\d{6}$/.test(code) || !safeEqual(codeHash(cfg, row.id, code), row.code_hash)) {
+      const remaining = cfg.otp.maxAttempts - row.attempts;
+      if (remaining <= 0) await tx.execute(sql`UPDATE otp_challenges SET consumed_at = now() WHERE id = ${row.id}`);
+      return { ok: false, remaining };
+    }
+    const used = await tx.execute(sql`UPDATE otp_challenges SET consumed_at = now() WHERE id = ${row.id} AND consumed_at IS NULL RETURNING id`);
+    return used.rows.length === 1 ? { ok: true, phoneHash: ph } : { ok: false, remaining: 0 };
+  });
+}
