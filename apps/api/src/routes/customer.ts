@@ -11,7 +11,7 @@ import { UUID } from './public.ts';
 
 export const CONSENT_VERSION = 'v1';
 // Sem caracteres de controle nem invisíveis/de inversão de direção (evita nome que se disfarça no painel).
-const NAME_PATTERN = '^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff<>]{1,80}$';
+const NAME_PATTERN = '^[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u115f\\u1160\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufeff\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}<>]{1,80}$';
 const idParams = { type: 'object', additionalProperties: false, required: ['id', 'slug'], properties: { slug: { type: 'string' }, id: { type: 'string', pattern: UUID } } } as const;
 const startsAtSchema = { type: 'string', maxLength: 40, pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$' } as const;
 

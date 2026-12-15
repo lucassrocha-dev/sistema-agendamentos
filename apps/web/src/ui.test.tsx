@@ -65,5 +65,6 @@ describe('arquivo de calendário (.ics)', () => {
       expect(out).toBe('x\\nATTACH:http://evil');
     }
     expect(icsEscape('a,b;c\\')).toBe('a\\,b\\;c\\\\');
+    expect(icsEscape('x\u2028y\u2029z')).toBe('xyz');
   });
 });

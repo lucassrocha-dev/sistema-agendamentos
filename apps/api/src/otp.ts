@@ -24,6 +24,11 @@ export function ipLimitKey(ip: string): string {
   const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
   if (v4) return v4[1]!;
   if (!ip.includes(':')) return ip;
+  const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(ip);
+  if (hexMapped) {
+    const a = parseInt(hexMapped[1]!, 16); const b = parseInt(hexMapped[2]!, 16);
+    return `${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`;
+  }
   const [head = '', tail = ''] = ip.toLowerCase().split('%')[0]!.split('::');
   const h = head ? head.split(':') : [];
   const t = tail ? tail.split(':') : [];
@@ -42,6 +47,12 @@ async function countEvents(tx: Tx, kind: string, key: string, sinceMs: number): 
   return Number(r.rows[0]?.n ?? 0);
 }
 
+function sqlState(err: unknown): string | undefined {
+  const e = err as { code?: unknown; cause?: { code?: unknown } };
+  const c = e?.cause?.code ?? e?.code;
+  return typeof c === 'string' ? c : undefined;
+}
+
 function tooMany(retryAfterS: number, message = 'Muitos pedidos de código. Tente novamente mais tarde.') {
   return new HttpError(429, 'rate_limited', message, { retryAfter: Math.max(1, Math.ceil(retryAfterS)) });
 }
@@ -51,6 +62,8 @@ export interface RequestCodeInput {
   e164: string;
   purpose: Purpose;
   ip: string;
+  /** Chamado quando o envio em segundo plano (equipe) falha. Não recebe o número nem o código. */
+  onSendError?: (err: unknown) => void;
   /** Para equipe: só envia se o número pertence a alguém da equipe (resposta idêntica nos dois casos). */
   staffExists?: (tx: Tx, phoneHash: string) => Promise<boolean>;
 }
@@ -62,16 +75,27 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
   const pg = phoneGlobalHash(cfg, input.e164);
   const ph = phoneHashFor(cfg, input.tenant.id, input.e164);
 
-  // 0) Espera entre pedidos do mesmo número nesta empresa. Conferida ANTES de gastar cota:
-  //    insistir durante a espera não pode deixar a pessoa bloqueada por 1 hora.
-  await withTenant(db, input.tenant.id, (tx) => assertCooldown(tx, cfg, input.tenant.id, ph, input.purpose));
+  const coolKey = `${input.tenant.id}|${input.purpose}|${ph}`;
 
-  // 1) Limites globais (entre empresas): IP, número e teto diário da plataforma.
+  // 1) Limites globais (entre empresas): espera de reenvio, IP, número e teto diário da plataforma.
   await withPlatform(db, async (tx) => {
-    // Ordem fixa das travas (evita deadlock). A do teto global impede estouro com pedidos simultâneos.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('otp-all'))`);
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-ip:' + ipHash}))`);
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-phone:' + pg}))`);
+    // Espera curta pela trava: com muitos pedidos ao mesmo tempo, desiste com 503 em vez de prender conexões
+    // do banco (o resto do sistema — horários, agendamento — continua respondendo).
+    await tx.execute(sql`SELECT set_config('lock_timeout', ${`${cfg.otp.lockWaitMs}ms`}, true)`);
+    try {
+      // Ordem fixa das travas (evita deadlock). A do teto global impede estouro com pedidos simultâneos.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('otp-all'))`);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-ip:' + ipHash}))`);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-phone:' + pg}))`);
+    } catch (err) {
+      if (sqlState(err) === '55P03') throw new HttpError(503, 'service_busy', 'Muita gente pedindo código agora. Tente de novo em instantes.', { retryAfter: 5 });
+      throw err;
+    }
+    // Espera entre pedidos do mesmo número nesta empresa, conferida sob a trava do número e ANTES de gastar
+    // cota: insistir (mesmo com pedidos simultâneos) não deixa a pessoa bloqueada por 1 hora.
+    const lastCool = (await tx.execute<{ at: Date }>(sql`SELECT max(created_at) AS at FROM rate_events
+        WHERE kind = 'otp_cool' AND key_hash = ${coolKey} AND created_at > now() - make_interval(secs => ${cfg.otp.resendCooldownMs / 1000})`)).rows[0]?.at;
+    if (lastCool) throw tooMany((cfg.otp.resendCooldownMs - (Date.now() - new Date(lastCool).getTime())) / 1000, 'Aguarde um pouquinho antes de pedir outro código.');
     if (await countEvents(tx, 'otp_all', 'all', DAY) >= cfg.otp.globalDaily) {
       throw new HttpError(503, 'service_busy', 'Não conseguimos enviar códigos agora. Tente novamente mais tarde.', { retryAfter: 3600 });
     }
@@ -80,7 +104,7 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
     if (await countEvents(tx, 'otp_phone', pg, HOUR) >= cfg.otp.perPhoneHour) throw tooMany(HOUR / 1000);
     if (await countEvents(tx, 'otp_phone', pg, DAY) >= cfg.otp.perPhoneDay) throw tooMany(DAY / 1000);
     // Conta a tentativa antes de enviar: falha no envio também consome cota (não dá para "testar de graça").
-    await tx.execute(sql`INSERT INTO rate_events (kind, key_hash) VALUES ('otp_ip', ${ipHash}), ('otp_phone', ${pg}), ('otp_all', 'all')`);
+    await tx.execute(sql`INSERT INTO rate_events (kind, key_hash) VALUES ('otp_ip', ${ipHash}), ('otp_phone', ${pg}), ('otp_all', 'all'), ('otp_cool', ${coolKey})`);
   });
 
   // 2) Limites da empresa + criação do desafio.
@@ -110,7 +134,10 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
   if (shouldSend && input.purpose === 'staff') {
     // Equipe: envia em segundo plano. A resposta sai no mesmo tempo e com o mesmo resultado para quem é e para
     // quem não é da equipe (não dá para descobrir quem tem acesso ao painel pelo tempo ou por erro de envio).
-    void provider.sendAuthCode(input.e164, code).catch(() => invalidate().catch(() => undefined));
+    void provider.sendAuthCode(input.e164, code).catch((err: unknown) => {
+      input.onSendError?.(err);
+      return invalidate().catch(() => undefined);
+    });
   } else if (shouldSend) {
     try {
       await provider.sendAuthCode(input.e164, code);

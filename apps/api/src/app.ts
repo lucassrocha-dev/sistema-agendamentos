@@ -8,7 +8,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { sql } from 'drizzle-orm';
 import type { Config } from './config.ts';
-import { HttpError, SAFE_METHODS, CSRF_HEADER, readCookie, serializeCookie, cookieName } from './http.ts';
+import { HttpError, safeErrorForLog, SAFE_METHODS, CSRF_HEADER, readCookie, serializeCookie, cookieName } from './http.ts';
 import { withTenant, type Db } from './db/pool.ts';
 import { audit, createAnchor, type Anchor, type AuditEvent } from './security.ts';
 import { ipHashFor } from './otp.ts';
@@ -50,17 +50,7 @@ const GENERIC: Record<number, string> = {
   405: 'Método não permitido', 409: 'Conflito', 413: 'Conteúdo grande demais', 415: 'Tipo de conteúdo não suportado', 429: 'Muitas requisições',
 };
 
-/**
- * Erro interno para o log SEM dados: erros do banco (Drizzle/pg) trazem a consulta e os PARÂMETROS na mensagem
- * (telefone cifrado, hashes, tokens...). Fica só o tipo, o código SQLSTATE e as linhas de pilha.
- */
-export function safeErrorForLog(err: unknown): { type: string; code?: string; stack?: string } {
-  const e = err as { name?: string; code?: unknown; cause?: { code?: unknown }; stack?: string };
-  const code = typeof e?.cause?.code === 'string' ? e.cause.code : typeof e?.code === 'string' ? e.code : undefined;
-  const stack = typeof e?.stack === 'string' ? e.stack.split('\n').filter((l) => /^\s+at /.test(l)).slice(0, 12).join('\n') : undefined;
-  return { type: e?.name ?? 'Error', ...(code ? { code } : {}), ...(stack ? { stack } : {}) };
-}
-
+export { safeErrorForLog };
 export const REDACT = ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'];
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
@@ -99,7 +89,7 @@ export async function buildApp(opts: { config: Config; db: Db; whatsapp: WhatsAp
         ipHash: ipHashFor(config, req.ip), requestId: req.id,
       });
     } catch (err) {
-      req.log.error({ err }, 'falha ao gravar auditoria');
+      req.log.error({ err: safeErrorForLog(err) }, 'falha ao gravar auditoria');
     }
   });
 

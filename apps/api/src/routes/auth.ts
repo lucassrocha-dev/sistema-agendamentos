@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { normalizePhone, maskPhone, PHONE_ERRORS } from '@agenda/shared';
 import { withTenant, type Tx } from '../db/pool.ts';
-import { HttpError, readCookie, cookieName } from '../http.ts';
+import { HttpError, readCookie, cookieName, safeErrorForLog } from '../http.ts';
 import { seal, open, sha256 } from '../crypto.ts';
 import { issueChallenge, checkSolution, consumeChallenge } from '../pow.ts';
 import { requestCode, verifyCode, phoneHashFor, type Purpose } from '../otp.ts';
@@ -71,6 +71,11 @@ async function tenant(app: FastifyInstance) {
     try {
       result = await requestCode(app.db, cfg, app.whatsapp, {
         tenant: t, e164, purpose: b.purpose, ip: req.ip,
+        onSendError: (err) => {
+          // Sem número nem código no log; a auditoria registra o número mascarado, como nos demais eventos.
+          req.log.error({ err: safeErrorForLog(err), tenant: t.slug }, 'envio do código em segundo plano falhou');
+          void app.audit(req, { action: 'auth.code_send_failed', outcome: 'failure', target: maskPhone(e164), details: { purpose: b.purpose } });
+        },
         staffExists: async (tx, ph) => {
           const r = await tx.execute<{ ok: boolean }>(sql`SELECT (status = 'active' OR (status = 'invited' AND invite_expires_at > now())) AS ok
               FROM staff WHERE tenant_id = ${t.id} AND phone_hash = ${ph}`);
@@ -83,7 +88,7 @@ async function tenant(app: FastifyInstance) {
       }
       throw err;
     }
-    await app.audit(req, { action: 'auth.code_request', outcome: 'info', target: maskPhone(e164), details: { purpose: b.purpose, delivered: result.delivered, provider: app.whatsapp.name } });
+    await app.audit(req, { action: 'auth.code_request', outcome: 'info', target: maskPhone(e164), details: { purpose: b.purpose, delivered: result.delivered, background: b.purpose === 'staff', provider: app.whatsapp.name } });
     // Resposta idêntica para equipe existente ou não (não revela quem tem acesso ao painel).
     const body: Record<string, unknown> = { expiresInS: result.expiresInS, resendInS: result.resendInS };
     if (result.devCode) body.devCode = result.devCode;

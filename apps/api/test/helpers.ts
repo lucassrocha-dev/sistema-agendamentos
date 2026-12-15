@@ -154,9 +154,18 @@ export async function freeSlot(ctx: Ctx, slug: string, serviceId: string, profes
 }
 
 /** Só para testes que reutilizam o mesmo celular: "envelhece" pedidos anteriores (reenvio e limite por hora). */
+/** Simula a passagem de 2 minutos (fim da espera de reenvio), sem apagar os contadores por hora/dia. */
+export async function passResendCooldown() {
+  await owner(async (c) => {
+    await c.query("UPDATE otp_challenges SET created_at = created_at - interval '2 minutes'");
+    await c.query("UPDATE rate_events SET created_at = created_at - interval '2 minutes' WHERE kind = 'otp_cool'");
+  });
+}
+
 export async function ageChallenges() {
   await owner(async (c) => {
     await c.query("UPDATE otp_challenges SET created_at = created_at - interval '2 minutes'");
     await c.query("DELETE FROM rate_events WHERE kind IN ('otp_phone', 'otp_ip')");
+    await c.query("UPDATE rate_events SET created_at = created_at - interval '2 minutes' WHERE kind = 'otp_cool'");
   });
 }

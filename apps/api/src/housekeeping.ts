@@ -2,6 +2,7 @@
 // Usa o usuário da aplicação; cada empresa é limpa dentro da sua própria transação (RLS).
 import { sql } from 'drizzle-orm';
 import { withPlatform, withTenant, type Db } from './db/pool.ts';
+import { safeErrorForLog } from './http.ts';
 
 export async function purgeStale(db: Db): Promise<{ tenants: number }> {
   await withPlatform(db, async (tx) => {
@@ -19,7 +20,7 @@ export async function purgeStale(db: Db): Promise<{ tenants: number }> {
 }
 
 export function startHousekeeping(db: Db, log: { error: (o: object, m: string) => void }): () => void {
-  const run = () => purgeStale(db).catch((err) => log.error({ err }, 'limpeza periódica falhou'));
+  const run = () => purgeStale(db).catch((err) => log.error({ err: safeErrorForLog(err) }, 'limpeza periódica falhou'));
   void run();
   const t = setInterval(run, 3_600_000);
   t.unref();

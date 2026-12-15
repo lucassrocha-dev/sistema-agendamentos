@@ -1,6 +1,6 @@
 // Login por código (WhatsApp simulado), limites anti-fraude, CSRF, sessões e TOTP da equipe.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { setup, teardown, seedTenant, call, cookieFrom, requestCode, powFor, loginCustomer, loginStaff, randomIp, randomPhone, owner, ageChallenges, type Ctx, type Seeded } from './helpers.ts';
+import { setup, teardown, seedTenant, call, cookieFrom, requestCode, powFor, loginCustomer, loginStaff, randomIp, randomPhone, owner, ageChallenges, passResendCooldown, type Ctx, type Seeded } from './helpers.ts';
 import { totpNow } from '../src/security.ts';
 
 let ctx: Ctx; let T: Seeded;
@@ -81,7 +81,7 @@ describe('pedir e conferir código', () => {
     const phone = randomPhone();
     await owner((c) => c.query("UPDATE tenants SET slug = slug")); // no-op, mantém estado
     const c1 = (await requestCode(ctx, 'auth-co', phone)).json().devCode;
-    await owner((c) => c.query("UPDATE otp_challenges SET created_at = created_at - interval '2 minutes'"));
+    await passResendCooldown();
     const c2 = (await requestCode(ctx, 'auth-co', phone)).json().devCode;
     if (c1 !== c2) {
       expect((await call(ctx, 'POST', url('/auth/verify'), { ip: randomIp(), body: { phone, purpose: 'customer', code: c1 } })).statusCode).toBe(400);
@@ -103,7 +103,7 @@ describe('limites contra fraude de envio (pumping)', () => {
     const phone = randomPhone();
     for (let i = 0; i < 5; i++) {
       expect((await requestCode(ctx, 'auth-co', phone)).statusCode).toBe(202);
-      await owner((c) => c.query("UPDATE otp_challenges SET created_at = created_at - interval '2 minutes'"));
+      await passResendCooldown();
     }
     expect((await requestCode(ctx, 'auth-co', phone)).statusCode).toBe(429);
   });

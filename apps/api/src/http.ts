@@ -43,3 +43,14 @@ export function serializeCookie(name: string, value: string, o: CookieOpts): str
  */
 export const cookieName = (secure: boolean, kind: 'customer' | 'staff', slug: string): string =>
   `${secure ? '__Host-' : ''}ag_${kind === 'customer' ? 'c' : 's'}_${slug}`;
+
+/**
+ * Erro interno para o log SEM dados: erros do banco (Drizzle/pg) trazem a consulta e os PARÂMETROS na mensagem
+ * (telefone cifrado, hashes, tokens...). Fica só o tipo, o código SQLSTATE e as linhas de pilha.
+ */
+export function safeErrorForLog(err: unknown): { type: string; code?: string; stack?: string } {
+  const e = err as { name?: string; code?: unknown; cause?: { code?: unknown }; stack?: string };
+  const code = typeof e?.cause?.code === 'string' ? e.cause.code : typeof e?.code === 'string' ? e.code : undefined;
+  const stack = typeof e?.stack === 'string' ? e.stack.split('\n').filter((l) => /^\s+at /.test(l)).slice(0, 12).join('\n') : undefined;
+  return { type: e?.name ?? 'Error', ...(code ? { code } : {}), ...(stack ? { stack } : {}) };
+}

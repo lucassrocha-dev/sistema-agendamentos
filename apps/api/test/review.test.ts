@@ -7,8 +7,8 @@ import { Writable } from 'node:stream';
 import { sql } from 'drizzle-orm';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { buildApp } from '../src/app.ts';
-import { requestCode as requestCodeRaw, type RequestCodeInput } from '../src/otp.ts';
-import { setup, teardown, seedTenant, call, requestCode, randomPhone, randomIp, loginStaff, loginCustomer, freeSlot, owner, cookieFrom,
+import { requestCode as requestCodeRaw, ipLimitKey, type RequestCodeInput } from '../src/otp.ts';
+import { OWNER_URL, setup, teardown, seedTenant, call, requestCode, randomPhone, randomIp, loginStaff, loginCustomer, freeSlot, owner, cookieFrom,
   type Ctx, type Seeded } from './helpers.ts';
 
 let ctx: Ctx; let T: Seeded;
@@ -17,7 +17,11 @@ afterAll(async () => { await teardown(ctx); });
 const url = (p: string) => `/api/v1/t/rev-co${p}`;
 const otpRequest = (c: Ctx, input: RequestCodeInput) => requestCodeRaw(c.db, c.cfg, c.wa, input);
 const clearRate = () => owner((c) => c.query('DELETE FROM rate_events'));
-const ageCodes = () => owner((c) => c.query("UPDATE otp_challenges SET created_at = created_at - interval '2 minutes'"));
+// Simula a passagem de 2 minutos (fim da espera de reenvio) sem apagar os contadores.
+const ageCodes = () => owner(async (c) => {
+  await c.query("UPDATE otp_challenges SET created_at = created_at - interval '2 minutes'");
+  await c.query("UPDATE rate_events SET created_at = created_at - interval '2 minutes' WHERE kind IN ('otp_phone', 'otp_cool')");
+});
 
 describe('R1 (S2) limites por IP não podem ser driblados trocando o endereço IPv6 dentro do mesmo /64', () => {
   // A rota já limita 5/min por bloco (plugin); o que falhava era o limite de NEGÓCIO por hora/dia (otp.ts),
@@ -176,4 +180,80 @@ describe('R9 (S4/S5) servidor da interface web', () => {
     expect(logs).toContain('erro interno');
     expect(logs).not.toContain('SENTINELA-SECRETA-123');
   });
+});
+
+// ---------------- Rodada 2 da contradição: falhas nas correções da rodada 1 ----------------
+describe('R2b (S3) espera de 60 s também vale com pedidos simultâneos (rodada 2)', () => {
+  it('5 pedidos paralelos do mesmo número não gastam a cota: depois da espera, o próximo passa', async () => {
+    await clearRate();
+    const phone = randomPhone();
+    const rs = await Promise.all(Array.from({ length: 5 }, () => requestCode(ctx, 'rev-co', phone)));
+    expect(rs.filter((r) => r.statusCode === 202).length).toBe(1);
+    for (let i = 0; i < 4; i++) {
+      await ageCodes();
+      expect((await requestCode(ctx, 'rev-co', phone)).statusCode, `pedido ${i + 2}`).toBe(202);
+    }
+  });
+});
+
+describe('R10 (S4) dois donos não deixam a empresa sem dono (rodada 2, refutação contestada)', () => {
+  it('A desativa B e B desativa A ao mesmo tempo → pelo menos um é recusado', async () => {
+    await clearRate(); await ageCodes();
+    const S = await seedTenant(ctx.cfg, 'rev-owners');
+    const a = await loginStaff(ctx, 'rev-owners', S.ownerPhone);
+    const bPhone = randomPhone();
+    const inv = await call(ctx, 'POST', '/api/v1/t/rev-owners/admin/staff', { cookie: a.cookie, body: { name: 'Sócia', phone: bPhone, role: 'owner' } });
+    expect(inv.statusCode).toBe(201);
+    const b = await loginStaff(ctx, 'rev-owners', bPhone);
+    const [r1, r2] = await Promise.all([
+      call(ctx, 'POST', `/api/v1/t/rev-owners/admin/staff/${inv.json().id}/disable`, { cookie: a.cookie }),
+      call(ctx, 'POST', `/api/v1/t/rev-owners/admin/staff/${S.ownerId}/disable`, { cookie: b.cookie }),
+    ]);
+    expect([r1.statusCode, r2.statusCode].filter((x) => x === 200).length).toBeLessThanOrEqual(1);
+    const n = await owner((c) => c.query<{ n: string }>("SELECT count(*) AS n FROM staff WHERE tenant_id = $1 AND role = 'owner' AND status = 'active'", [S.tenantId]));
+    expect(Number(n.rows[0]!.n)).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('R11 (S4) falha no envio em segundo plano (equipe) fica registrada (rodada 2)', () => {
+  it('provedor recusa → onSendError é chamado (sem dados pessoais)', async () => {
+    await clearRate(); await ageCodes();
+    const errors: unknown[] = [];
+    ctx.wa.failNext = true;
+    await otpRequest(ctx, { tenant: { id: T.tenantId, otpDailyBudget: 1000 }, e164: T.ownerPhone, purpose: 'staff', ip: randomIp(),
+      staffExists: async () => true, onSendError: (e) => errors.push(e) });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(errors.length).toBe(1);
+  });
+});
+
+describe('R12 chave de limite por IP em formatos incomuns (rodada 2)', () => {
+  it('normaliza IPv6 para /64 e reconhece IPv4 mapeado (pontuado ou hexadecimal)', () => {
+    expect(ipLimitKey('2001:db8:1:2::5')).toBe(ipLimitKey('2001:0db8:0001:0002:ffff:ffff:ffff:ffff'));
+    expect(ipLimitKey('2001:db8:1:2::5')).not.toBe(ipLimitKey('2001:db8:1:3::5'));
+    expect(ipLimitKey('::ffff:1.2.3.4')).toBe('1.2.3.4');
+    expect(ipLimitKey('::ffff:102:304')).toBe('1.2.3.4');
+    expect(ipLimitKey('fe80::1%eth0')).toBe(ipLimitKey('fe80::2'));
+    expect(ipLimitKey('10.0.0.1')).not.toBe(ipLimitKey('10.0.0.2'));
+  });
+});
+
+describe('R13 (S3) trava do teto global não prende as conexões do banco (rodada 2)', () => {
+  it('com a trava ocupada, o pedido de código desiste rápido com 503 e o resto do sistema segue respondendo', async () => {
+    await clearRate();
+    const { Client } = await import('pg');
+    const holder = new Client({ connectionString: OWNER_URL });
+    await holder.connect();
+    await holder.query('BEGIN');
+    await holder.query("SELECT pg_advisory_xact_lock(hashtext('otp-all'))");
+    try {
+      const t0 = performance.now();
+      const r = await requestCode(ctx, 'rev-co', randomPhone());
+      const took = performance.now() - t0;
+      expect(r.statusCode).toBe(503);
+      expect(took).toBeLessThan(3000);
+      const svc = await call(ctx, 'GET', url(''));
+      expect(svc.statusCode).toBe(200);
+    } finally { await holder.query('ROLLBACK'); await holder.end(); }
+  }, 15_000);
 });

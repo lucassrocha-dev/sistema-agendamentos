@@ -29,6 +29,7 @@ export interface Config {
   };
   otp: {
     ttlMs: number; maxAttempts: number; resendCooldownMs: number;
+    lockWaitMs: number;
     perPhoneHour: number; perPhoneDay: number; perIpHour: number; perIpDay: number; globalDaily: number;
   };
   pow: { difficulty: number; ttlMs: number };
@@ -100,6 +101,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     },
     otp: {
       ttlMs: 5 * MIN, maxAttempts: 5, resendCooldownMs: int(env.OTP_RESEND_COOLDOWN_S, 60, 0, 3600, 'OTP_RESEND_COOLDOWN_S') * 1000,
+      lockWaitMs: int(env.OTP_LOCK_WAIT_MS, 1500, 100, 4000, 'OTP_LOCK_WAIT_MS'),
       perPhoneHour: int(env.OTP_PER_PHONE_HOUR, 5, 1, 100, 'OTP_PER_PHONE_HOUR'),
       perPhoneDay: int(env.OTP_PER_PHONE_DAY, 10, 1, 500, 'OTP_PER_PHONE_DAY'),
       perIpHour: int(env.OTP_PER_IP_HOUR, 10, 1, 10000, 'OTP_PER_IP_HOUR'),

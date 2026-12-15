@@ -13,7 +13,7 @@ import { verifyAudit } from '../security.ts';
 import { UUID } from './public.ts';
 
 const idParams = { type: 'object', additionalProperties: false, required: ['id', 'slug'], properties: { slug: { type: 'string' }, id: { type: 'string', pattern: UUID } } } as const;
-const TEXT = (max: number, min = 0) => ({ type: 'string', minLength: min, maxLength: max, pattern: '^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff<>]*$' }) as const;
+const TEXT = (max: number, min = 0) => ({ type: 'string', minLength: min, maxLength: max, pattern: '^[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u115f\\u1160\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufeff\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}<>]*$' }) as const;
 const ISO = { type: 'string', maxLength: 40, pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})$' } as const;
 const INVITE_HOURS = 72;
 
@@ -408,6 +408,13 @@ export default async function adminRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     if (id === st.id) throw new HttpError(400, 'self_change', 'Você não pode fazer isso com a sua própria conta.');
     await tx(req, async (db) => {
+      // Trava todos os donos em ordem fixa: dois donos agindo um contra o outro ao mesmo tempo não deixam a
+      // empresa sem dono (o segundo vê que já foi desativado e é recusado).
+      const owners = (await db.execute<{ id: string; status: string }>(sql`SELECT id, status FROM staff
+          WHERE tenant_id = ${t.id} AND role = 'owner' ORDER BY id FOR UPDATE`)).rows;
+      if (owners.find((o) => o.id === st.id)?.status !== 'active') {
+        throw new HttpError(409, 'actor_changed', 'Seu acesso mudou. Entre de novo para continuar.');
+      }
       const target = (await db.execute<{ role: string; status: string }>(sql`SELECT role, status FROM staff WHERE id = ${id} AND tenant_id = ${t.id} FOR UPDATE`)).rows[0];
       if (!target) throw new HttpError(404, 'not_found', 'Pessoa não encontrada');
       if (action === 'disable') {
