@@ -11,7 +11,7 @@ import type { Config } from './config.ts';
 import { HttpError, safeErrorForLog, SAFE_METHODS, CSRF_HEADER, readCookie, serializeCookie, cookieName } from './http.ts';
 import { withTenant, type Db } from './db/pool.ts';
 import { audit, createAnchor, type Anchor, type AuditEvent } from './security.ts';
-import { ipHashFor } from './otp.ts';
+import { ipHashFor, waitPendingSends } from './otp.ts';
 import { findSession, touchSession, TOKEN_RE } from './sessions.ts';
 import type { WhatsAppProvider } from './whatsapp.ts';
 import publicRoutes from './routes/public.ts';
@@ -77,6 +77,8 @@ export async function buildApp(opts: { config: Config; db: Db; whatsapp: WhatsAp
   app.decorate('db', db);
   app.decorate('config', config);
   app.decorate('whatsapp', opts.whatsapp);
+  // Ao desligar, espera (até 10 s) os códigos da equipe que ainda estão sendo enviados em segundo plano.
+  app.addHook('onClose', async () => { await waitPendingSends(); });
   app.decorate('cookieSecure', cookieSecure);
   const anchor = createAnchor(config.auditAnchorFile);
   app.decorate('auditAnchor', anchor);

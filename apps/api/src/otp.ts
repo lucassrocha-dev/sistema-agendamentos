@@ -70,6 +70,18 @@ export interface RequestCodeInput {
 
 export interface RequestCodeResult { expiresInS: number; resendInS: number; devCode?: string; delivered: boolean }
 
+/** Envios em segundo plano ainda em andamento (o servidor espera por eles ao desligar). */
+const pendingSends = new Set<Promise<unknown>>();
+export async function waitPendingSends(timeoutMs = 10_000): Promise<void> {
+  if (pendingSends.size === 0) return;
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    Promise.allSettled([...pendingSends]),
+    new Promise((r) => { timer = setTimeout(r, timeoutMs); }),
+  ]);
+  clearTimeout(timer);
+}
+
 export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvider, input: RequestCodeInput): Promise<RequestCodeResult> {
   const ipHash = ipHashFor(cfg, input.ip);
   const pg = phoneGlobalHash(cfg, input.e164);
@@ -134,10 +146,11 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
   if (shouldSend && input.purpose === 'staff') {
     // Equipe: envia em segundo plano. A resposta sai no mesmo tempo e com o mesmo resultado para quem é e para
     // quem não é da equipe (não dá para descobrir quem tem acesso ao painel pelo tempo ou por erro de envio).
-    void provider.sendAuthCode(input.e164, code).catch((err: unknown) => {
+    const p = provider.sendAuthCode(input.e164, code).catch((err: unknown) => {
       input.onSendError?.(err);
       return invalidate().catch(() => undefined);
-    });
+    }).finally(() => pendingSends.delete(p));
+    pendingSends.add(p);
   } else if (shouldSend) {
     try {
       await provider.sendAuthCode(input.e164, code);

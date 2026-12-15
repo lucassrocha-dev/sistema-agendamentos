@@ -14,7 +14,7 @@ Ambiente dos testes: Windows 11, PostgreSQL 17.12 local (só 127.0.0.1), Node 26
   - painel da empresa (serviços, preços, profissionais, expediente, folgas, aparência, equipe, auditoria);
   - login sem senha por código (provedor simulado) e autenticador (TOTP) para dono e funcionários.
 - Todos os testes automatizados passam:
-  - 129 testes no total: 8 do pacote compartilhado, 111 da API, 6 da interface e 4 de ponta a ponta;
+  - 130 testes no total: 8 do pacote compartilhado, 112 da API, 6 da interface e 4 de ponta a ponta;
   - os testes de ponta a ponta rodam em tela de celular e de computador.
 - A revisão adversarial teve 2 rodadas:
   - nenhuma falha crítica (S0) ou muito alta (S1) foi encontrada;
@@ -30,7 +30,7 @@ Ambiente dos testes: Windows 11, PostgreSQL 17.12 local (só 127.0.0.1), Node 26
 | Análise de dependências | `docs/evidencias/npm-audit.txt`: 0 vulnerabilidades, produção e desenvolvimento |
 | Lista de componentes (SBOM CycloneDX) | `docs/evidencias/sbom-producao.cdx.json`: 138 componentes de produção |
 | Arquitetura, fluxo de dados, inventários, ameaças T1–T12, matriz de riscos | `docs/00-fase-zero.md` |
-| Testes que reproduzem cada falha da revisão | `apps/api/test/review.test.ts` (19 testes) e `apps/web/src/ui.test.tsx` (.ics) |
+| Testes que reproduzem cada falha da revisão | `apps/api/test/review.test.ts` (20 testes) e `apps/web/src/ui.test.tsx` (.ics) |
 | Banco no disco E: | serviço `postgresql-17` automático e rodando; dados em `E:\PostgreSQL\data` (versão 17); `listen_addresses = '127.0.0.1'` (conferido pela porta 5432 escutando só em 127.0.0.1) |
 
 ## 3. Estado de cada fase
@@ -114,6 +114,7 @@ Legenda:
 | Dois donos desativando um ao outro ao mesmo tempo → empresa sem dono | S4 | Confirmado e corrigido (trava de todos os donos) | R10 |
 | Falha do envio em 2º plano era silenciosa | S4 | Confirmado e corrigido (log sem dados pessoais e evento de auditoria) | R11 |
 | Mais 2 pontos de log com parâmetros SQL (auditoria, limpeza) | S4 | Confirmado e corrigido | revisão de código |
+| Envio em 2º plano não era aguardado ao desligar o servidor | S4 | Corrigido depois da rodada 2 (espera até 10 s no `close`) | R14 |
 | IPv4 mapeado em hexadecimal caía numa chave comum | S5 | Confirmado e corrigido | R12 |
 | Mais caracteres invisíveis (U+2028/2029, U+061C, tags…) | S5 | Confirmado e corrigido | R7 |
 
@@ -131,7 +132,6 @@ A pesquisa externa de comentários e relatos (seção 6 do roteiro) **não foi f
 | S3 | Reservar e cancelar repetidamente para segurar horários | Tira horários de clientes reais | Limite de cancelamentos por cliente/dia |
 | S3 | Agrupar também por /48 ou /56 (IPv6) com limite maior | Quem tem um /48 ainda tem 65 mil blocos /64 | Junto com o reforço anti-robô |
 | S4 | Recuo progressivo nas tentativas de código | Cerca de 50 palpites/dia por número; chance baixa, mas não zero | v2 |
-| S4 | Envio em 2º plano não é aguardado ao desligar o servidor | Um código de equipe pode não sair num reinício | Aguardar envios pendentes no `close` |
 | S5 | Conferir dimensões em pixels do logo | Imagem enorme em pixels com poucos bytes | v2 |
 | S5 | Sessão de cliente longa | Conveniência vs. risco em aparelho compartilhado | Avaliar prazo |
 | S5 | Apagar conta durante um agendamento em andamento | Corrida rara | v2 |
@@ -142,7 +142,7 @@ A pesquisa externa de comentários e relatos (seção 6 do roteiro) **não foi f
 | Conjunto | Resultado |
 |---|---|
 | `packages/shared` (Vitest) | 8/8 |
-| `apps/api` (Vitest, PostgreSQL real `agendamentos_test`) | 111/111 em 7 arquivos |
+| `apps/api` (Vitest, PostgreSQL real `agendamentos_test`) | 112/112 em 7 arquivos |
 | `apps/web` (Vitest + jsdom) | 6/6 |
 | Ponta a ponta (Playwright: celular e computador) | 4/4 |
 | `npm run typecheck` | sem erros |

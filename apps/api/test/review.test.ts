@@ -257,3 +257,18 @@ describe('R13 (S3) trava do teto global não prende as conexões do banco (rodad
     } finally { await holder.query('ROLLBACK'); await holder.end(); }
   }, 15_000);
 });
+
+describe('R14 (S4) desligar o servidor espera os envios de código em segundo plano', () => {
+  it('envio lento da equipe termina antes do close() concluir', async () => {
+    await clearRate(); await ageCodes();
+    let done = false;
+    const slow = { name: 'simulated' as const, sendAuthCode: async () => { await new Promise((r) => setTimeout(r, 300)); done = true; } };
+    const app2 = await buildApp({ config: ctx.cfg, db: ctx.db, whatsapp: slow, logger: false });
+    await app2.ready();
+    await requestCodeRaw(app2.db, ctx.cfg, slow, { tenant: { id: T.tenantId, otpDailyBudget: 1000 }, e164: T.ownerPhone, purpose: 'staff', ip: randomIp(),
+      staffExists: async () => true });
+    expect(done).toBe(false);
+    await app2.close();
+    expect(done).toBe(true);
+  });
+});
