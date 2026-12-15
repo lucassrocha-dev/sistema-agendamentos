@@ -16,7 +16,21 @@ export type Purpose = 'customer' | 'staff';
 export const phoneHashFor = (cfg: Config, tenantId: string, e164: string): string => hmac(cfg.lookupKey, `phone|${tenantId}|${e164}`);
 /** Índice cego global do telefone (só para limites entre empresas). */
 const phoneGlobalHash = (cfg: Config, e164: string): string => hmac(cfg.lookupKey, `phone-global|${e164}`);
-export const ipHashFor = (cfg: Config, ip: string): string => hmac(cfg.lookupKey, `ip|${ip}`);
+/**
+ * Chave de limite por IP. IPv6: o bloco /64 inteiro conta como um só (uma pessoa recebe um /64 e pode trocar
+ * de endereço à vontade dentro dele). IPv4 mapeado em IPv6 (::ffff:a.b.c.d) vira o IPv4.
+ */
+export function ipLimitKey(ip: string): string {
+  const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (v4) return v4[1]!;
+  if (!ip.includes(':')) return ip;
+  const [head = '', tail = ''] = ip.toLowerCase().split('%')[0]!.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = ip.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  return `${groups.slice(0, 4).map((g) => (g || '0').replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+export const ipHashFor = (cfg: Config, ip: string): string => hmac(cfg.lookupKey, `ip|${ipLimitKey(ip)}`);
 const codeHash = (cfg: Config, challengeId: string, code: string): string => hmac(cfg.otpPepper, `otp|${challengeId}|${code}`);
 
 const HOUR = 3_600_000;
@@ -48,8 +62,14 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
   const pg = phoneGlobalHash(cfg, input.e164);
   const ph = phoneHashFor(cfg, input.tenant.id, input.e164);
 
+  // 0) Espera entre pedidos do mesmo número nesta empresa. Conferida ANTES de gastar cota:
+  //    insistir durante a espera não pode deixar a pessoa bloqueada por 1 hora.
+  await withTenant(db, input.tenant.id, (tx) => assertCooldown(tx, cfg, input.tenant.id, ph, input.purpose));
+
   // 1) Limites globais (entre empresas): IP, número e teto diário da plataforma.
   await withPlatform(db, async (tx) => {
+    // Ordem fixa das travas (evita deadlock). A do teto global impede estouro com pedidos simultâneos.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('otp-all'))`);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-ip:' + ipHash}))`);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-phone:' + pg}))`);
     if (await countEvents(tx, 'otp_all', 'all', DAY) >= cfg.otp.globalDaily) {
@@ -68,14 +88,7 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
   const code = randomDigits(6);
   const shouldSend = await withTenant(db, input.tenant.id, async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'otp-tenant:' + input.tenant.id}))`);
-    const last = await tx.execute<{ created_at: Date }>(sql`SELECT created_at FROM otp_challenges
-        WHERE tenant_id = ${input.tenant.id} AND phone_hash = ${ph} AND purpose = ${input.purpose}
-        ORDER BY created_at DESC LIMIT 1`);
-    const lastAt = last.rows[0]?.created_at;
-    if (lastAt) {
-      const wait = cfg.otp.resendCooldownMs - (Date.now() - new Date(lastAt).getTime());
-      if (wait > 0) throw tooMany(wait / 1000, 'Aguarde um pouquinho antes de pedir outro código.');
-    }
+    await assertCooldown(tx, cfg, input.tenant.id, ph, input.purpose); // de novo, agora sob a trava
     const used = await tx.execute<{ n: string }>(sql`SELECT count(*) AS n FROM otp_challenges
         WHERE tenant_id = ${input.tenant.id} AND sent AND created_at > now() - interval '1 day'`);
     if (Number(used.rows[0]?.n ?? 0) >= input.tenant.otpDailyBudget) {
@@ -91,11 +104,18 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
     return send;
   });
 
-  if (shouldSend) {
+  // Falha ou demora no envio: o código deixa de valer, mas CONTINUA contando no orçamento da empresa
+  // (o provedor pode ter aceitado e cobrado a mensagem antes do erro/tempo esgotado).
+  const invalidate = () => withTenant(db, input.tenant.id, (tx) => tx.execute(sql`UPDATE otp_challenges SET consumed_at = now() WHERE id = ${id}`));
+  if (shouldSend && input.purpose === 'staff') {
+    // Equipe: envia em segundo plano. A resposta sai no mesmo tempo e com o mesmo resultado para quem é e para
+    // quem não é da equipe (não dá para descobrir quem tem acesso ao painel pelo tempo ou por erro de envio).
+    void provider.sendAuthCode(input.e164, code).catch(() => invalidate().catch(() => undefined));
+  } else if (shouldSend) {
     try {
       await provider.sendAuthCode(input.e164, code);
     } catch {
-      await withTenant(db, input.tenant.id, (tx) => tx.execute(sql`UPDATE otp_challenges SET consumed_at = now(), sent = false WHERE id = ${id}`));
+      await invalidate();
       throw new HttpError(502, 'send_failed', 'Não conseguimos enviar o código pelo WhatsApp. Confira o número e tente de novo.');
     }
   }
@@ -103,6 +123,17 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
   // Só no modo simulado e fora de produção: mostra o código para quem está testando.
   if (shouldSend && provider.name === 'simulated' && cfg.env !== 'production') result.devCode = code;
   return result;
+}
+
+async function assertCooldown(tx: Tx, cfg: Config, tenantId: string, ph: string, purpose: Purpose) {
+  const last = await tx.execute<{ created_at: Date }>(sql`SELECT created_at FROM otp_challenges
+      WHERE tenant_id = ${tenantId} AND phone_hash = ${ph} AND purpose = ${purpose}
+      ORDER BY created_at DESC LIMIT 1`);
+  const lastAt = last.rows[0]?.created_at;
+  if (lastAt) {
+    const wait = cfg.otp.resendCooldownMs - (Date.now() - new Date(lastAt).getTime());
+    if (wait > 0) throw tooMany(wait / 1000, 'Aguarde um pouquinho antes de pedir outro código.');
+  }
 }
 
 export type VerifyResult = { ok: true; phoneHash: string } | { ok: false; remaining: number };

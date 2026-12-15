@@ -334,7 +334,11 @@ function ConfirmStep({ tenant, service, slot, proId, onDone, onTaken, onBlocked 
   );
 }
 
-function icsEscape(s: string) { return s.replace(/\\/g, '\\\\').replace(/[,;]/g, (m) => `\\${m}`).replace(/\r?\n/g, '\\n'); }
+// Escapa texto para o arquivo de calendário: qualquer quebra (\r, \n, \r\n) vira "\n" literal — nunca uma linha nova
+// (uma linha nova permitiria injetar propriedades no arquivo). Outros caracteres de controle são removidos.
+export function icsEscape(s: string) {
+  return s.replace(/\\/g, '\\\\').replace(/[,;]/g, (m) => `\\${m}`).replace(/\r\n|[\r\n]/g, '\\n').replace(/[\u0000-\u001f\u007f]/g, '');
+}
 function icsDate(iso: string) { return iso.replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
 export function downloadIcs(tenant: TenantPublicDto, a: AppointmentDto) {
   const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Agenda//PT-BR', 'BEGIN:VEVENT', `UID:${a.id}@agenda`,

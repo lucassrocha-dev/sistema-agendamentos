@@ -27,7 +27,9 @@ const invalidCode = (remaining: number) =>
 
 export const STAFF_TOTP_AAD = (staffId: string) => `totp|${staffId}`;
 
+/** Trava por pessoa ANTES de contar: tentativas simultâneas não passam juntas pelo limite de 5 em 15 min. */
 async function totpLocked(tx: Tx, staffId: string): Promise<boolean> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'totp:' + staffId}))`);
   const r = await tx.execute<{ n: string }>(sql`SELECT count(*) AS n FROM rate_events
       WHERE kind = 'totp_fail' AND key_hash = ${sha256('staff|' + staffId)} AND created_at > now() - interval '15 minutes'`);
   return Number(r.rows[0]?.n ?? 0) >= 5;

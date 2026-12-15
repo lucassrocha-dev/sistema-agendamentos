@@ -93,7 +93,7 @@ async function main() {
     fs.writeFileSync(file, body, { mode: 0o600 });
   };
   write(devEnvFile, {
-    NODE_ENV: 'development', HOST: '127.0.0.1', PORT: '3000', PUBLIC_ORIGIN: 'http://localhost:5173',
+    NODE_ENV: 'development', HOST: '127.0.0.1', PORT: '3300', PUBLIC_ORIGIN: 'http://localhost:5173',
     DATABASE_URL: url('agenda_app', appPw, 'agendamentos'),
     MIGRATION_DATABASE_URL: url('agenda_owner', ownerPw, 'agendamentos'),
     PG_BIN: prevDev.PG_BIN ?? 'E:\\PostgreSQL\\17\\bin',

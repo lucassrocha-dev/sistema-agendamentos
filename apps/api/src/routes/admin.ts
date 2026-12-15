@@ -13,7 +13,7 @@ import { verifyAudit } from '../security.ts';
 import { UUID } from './public.ts';
 
 const idParams = { type: 'object', additionalProperties: false, required: ['id', 'slug'], properties: { slug: { type: 'string' }, id: { type: 'string', pattern: UUID } } } as const;
-const TEXT = (max: number, min = 0) => ({ type: 'string', minLength: min, maxLength: max, pattern: '^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f<>]*$' }) as const;
+const TEXT = (max: number, min = 0) => ({ type: 'string', minLength: min, maxLength: max, pattern: '^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff<>]*$' }) as const;
 const ISO = { type: 'string', maxLength: 40, pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})$' } as const;
 const INVITE_HOURS = 72;
 
@@ -78,6 +78,12 @@ export default async function adminRoutes(app: FastifyInstance) {
     const st = await anyStaff(req);
     const { id } = req.params as { id: string };
     const { status } = req.body as { status: 'cancelled' | 'completed' | 'no_show' };
+    if (status !== 'cancelled') {
+      // "Atendido" e "Faltou" só fazem sentido depois que o horário começou.
+      const started = await tx(req, async (db) => (await db.execute<{ ok: boolean }>(sql`SELECT starts_at <= now() AS ok FROM appointments
+          WHERE id = ${id} AND tenant_id = ${req.tenant!.id}`)).rows[0]?.ok);
+      if (started === false) throw new HttpError(409, 'not_started', 'Só dá para marcar depois que o horário começar.');
+    }
     const ok = await tx(req, async (db) => (await db.execute(sql`UPDATE appointments SET status = ${status}, updated_at = now(),
         cancelled_by = CASE WHEN ${status} = 'cancelled' THEN 'staff' ELSE cancelled_by END,
         cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() ELSE cancelled_at END

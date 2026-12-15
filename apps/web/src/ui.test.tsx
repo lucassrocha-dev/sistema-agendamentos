@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { DEFAULT_THEME } from '@agenda/shared';
 import { resolveTheme, themeStyle } from './theme.ts';
 import { formatTyping, PhoneLogin } from './ui.tsx';
+import { icsEscape } from './booking.tsx';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -53,5 +54,16 @@ describe('login por código', () => {
     expect(el.querySelector('#phone-err')?.textContent).toBeTruthy();
     expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes('/auth/code'))).toHaveLength(0);
     act(() => root.unmount());
+  });
+});
+
+describe('arquivo de calendário (.ics)', () => {
+  it('quebra de linha em qualquer forma não cria linha nova (revisão R7)', () => {
+    for (const evil of ['x\rATTACH:http://evil', 'x\nATTACH:http://evil', 'x\r\nATTACH:http://evil']) {
+      const out = icsEscape(evil);
+      expect(out).not.toMatch(/[\r\n]/);
+      expect(out).toBe('x\\nATTACH:http://evil');
+    }
+    expect(icsEscape('a,b;c\\')).toBe('a\\,b\\;c\\\\');
   });
 });

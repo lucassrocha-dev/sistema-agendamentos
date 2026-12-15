@@ -50,6 +50,17 @@ const GENERIC: Record<number, string> = {
   405: 'Método não permitido', 409: 'Conflito', 413: 'Conteúdo grande demais', 415: 'Tipo de conteúdo não suportado', 429: 'Muitas requisições',
 };
 
+/**
+ * Erro interno para o log SEM dados: erros do banco (Drizzle/pg) trazem a consulta e os PARÂMETROS na mensagem
+ * (telefone cifrado, hashes, tokens...). Fica só o tipo, o código SQLSTATE e as linhas de pilha.
+ */
+export function safeErrorForLog(err: unknown): { type: string; code?: string; stack?: string } {
+  const e = err as { name?: string; code?: unknown; cause?: { code?: unknown }; stack?: string };
+  const code = typeof e?.cause?.code === 'string' ? e.cause.code : typeof e?.code === 'string' ? e.code : undefined;
+  const stack = typeof e?.stack === 'string' ? e.stack.split('\n').filter((l) => /^\s+at /.test(l)).slice(0, 12).join('\n') : undefined;
+  return { type: e?.name ?? 'Error', ...(code ? { code } : {}), ...(stack ? { stack } : {}) };
+}
+
 export const REDACT = ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'];
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
@@ -220,7 +231,7 @@ export async function buildApp(opts: { config: Config; db: Db; whatsapp: WhatsAp
     const status = err instanceof HttpError ? err.statusCode
       : (err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500);
     if (err instanceof HttpError && status >= 500) req.log.warn({ code: err.code }, err.message);
-    if (status === 500 && !(err instanceof HttpError)) req.log.error({ err }, "erro interno");
+    if (status === 500 && !(err instanceof HttpError)) req.log.error({ err: safeErrorForLog(err) }, 'erro interno');
     return reply.code(status).send({
       error: err.expose && err instanceof HttpError ? err.code : (status === 500 ? 'internal_error' : 'request_error'),
       message: err.expose && err instanceof HttpError ? err.message : (GENERIC[status] ?? 'Algo deu errado. Tente de novo.'),
@@ -250,6 +261,8 @@ export async function buildApp(opts: { config: Config; db: Db; whatsapp: WhatsAp
       setHeaders: (res, file) => {
         if (file.includes(`${path.sep}assets${path.sep}`)) res.header('Cache-Control', 'public, max-age=31536000, immutable');
         else res.header('Cache-Control', 'no-cache');
+        // index.html também é guardado pelo app offline (service worker): precisa da CSP da página.
+        if (file.endsWith('.html')) res.header('Content-Security-Policy', HTML_CSP);
       },
     });
   }

@@ -76,7 +76,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   return {
     env: mode,
     host: env.HOST ?? '127.0.0.1',
-    port: int(env.PORT, 3000, 0, 65535, 'PORT'),
+    port: int(env.PORT, 3300, 0, 65535, 'PORT'),
     publicOrigin,
     databaseUrl: env.DATABASE_URL,
     trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY : false,
