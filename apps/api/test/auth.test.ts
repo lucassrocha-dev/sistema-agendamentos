@@ -113,7 +113,7 @@ describe('limites contra fraude de envio (pumping)', () => {
     for (let i = 0; i < 10; i++) {
       // contorna só o limite por rota em memória (5/min por IP) do Fastify; o limite do banco é o que está em teste
       await ctx.app.inject({ method: 'GET', url: '/health/live' });
-      const pow = await powFor(ctx, randomIp());
+      const pow = await powFor(ctx, ip); // o desafio vale só para o IP que o pediu (R15)
       const r = await ctx.app.inject({ method: 'POST', url: url('/auth/code'), remoteAddress: ip,
         headers: { 'x-agenda-request': '1' }, payload: { phone: randomPhone(), purpose: 'customer', pow } });
       if (r.statusCode === 429 && i >= 5) break; // limite por rota (memória) atingido antes: ok, também é proteção

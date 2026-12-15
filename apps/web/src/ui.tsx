@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type ButtonHTMLAt
 import * as Dialog from '@radix-ui/react-dialog';
 import { normalizePhone, PHONE_ERRORS, type TenantPublicDto } from '@agenda/shared';
 import { api, ApiError, tenantPath } from './api.ts';
-import { createPowPool } from './pow.ts';
+import { createPowPool, fetchPowToken } from './pow.ts';
 import { themeStyle } from './theme.ts';
 
 export function cx(...c: (string | false | null | undefined)[]) { return c.filter(Boolean).join(' '); }
@@ -140,8 +140,13 @@ export function PhoneLogin({ slug, purpose, onDone, intro }: { slug: string; pur
     if (!p.ok) { setError(PHONE_ERRORS[p.reason]); return; }
     setBusy(true);
     try {
-      const pow = await pool.take();
-      const r = await api<{ resendInS: number; devCode?: string }>('POST', `${tenantPath(slug)}/auth/code`, { phone: p.e164, purpose, pow });
+      const ask = async (pow: { challenge: string; nonce: string }) =>
+        api<{ resendInS: number; devCode?: string }>('POST', `${tenantPath(slug)}/auth/code`, { phone: p.e164, purpose, pow });
+      // O desafio anti-robô vale para a rede de quem o pediu. Se a rede mudou (Wi-Fi → dados), tenta 1 vez com um novo.
+      const r = await ask(await pool.take()).catch(async (e: unknown) => {
+        if (e instanceof ApiError && e.code === 'pow_failed') return ask(await fetchPowToken());
+        throw e;
+      });
       setDevCode(r.devCode ?? null);
       setWait(r.resendInS);
       setStage('code');

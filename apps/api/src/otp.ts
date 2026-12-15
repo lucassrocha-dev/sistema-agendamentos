@@ -29,13 +29,34 @@ export function ipLimitKey(ip: string): string {
     const a = parseInt(hexMapped[1]!, 16); const b = parseInt(hexMapped[2]!, 16);
     return `${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`;
   }
+  return ipv6Prefix(ip, 4, 64);
+}
+
+function ipv6Prefix(ip: string, groupsKept: number, bits: number): string {
   const [head = '', tail = ''] = ip.toLowerCase().split('%')[0]!.split('::');
   const h = head ? head.split(':') : [];
   const t = tail ? tail.split(':') : [];
   const groups = ip.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
-  return `${groups.slice(0, 4).map((g) => (g || '0').replace(/^0+(?=.)/, '')).join(':')}::/64`;
+  return `${groups.slice(0, groupsKept).map((g) => (g || '0').replace(/^0+(?=.)/, '')).join(':')}::/${bits}`;
+}
+
+/** Bloco IPv6 /48 (o que um provedor costuma entregar a um cliente inteiro). null para IPv4. */
+export function ipBlock48Key(ip: string): string | null {
+  const k = ipLimitKey(ip);
+  return k.endsWith('::/64') ? ipv6Prefix(ip, 3, 48) : null;
 }
 export const ipHashFor = (cfg: Config, ip: string): string => hmac(cfg.lookupKey, `ip|${ipLimitKey(ip)}`);
+
+/**
+ * Dificuldade do desafio anti-robô para este IP: sobe com o número de códigos pedidos na última hora pelo
+ * mesmo bloco (+2 a partir de 3 pedidos, +4 a partir de 6). Uma pessoa comum nem percebe; quem dispara em
+ * massa paga cada vez mais processamento.
+ */
+export async function powDifficultyFor(db: Db, cfg: Config, ip: string): Promise<number> {
+  const n = await withPlatform(db, (tx) => countEvents(tx, 'otp_ip', ipHashFor(cfg, ip), HOUR));
+  const bump = n >= 6 ? 4 : n >= 3 ? 2 : 0;
+  return Math.min(24, cfg.pow.difficulty + bump);
+}
 const codeHash = (cfg: Config, challengeId: string, code: string): string => hmac(cfg.otpPepper, `otp|${challengeId}|${code}`);
 
 const HOUR = 3_600_000;
@@ -88,6 +109,8 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
   const ph = phoneHashFor(cfg, input.tenant.id, input.e164);
 
   const coolKey = `${input.tenant.id}|${input.purpose}|${ph}`;
+  const b48 = ipBlock48Key(input.ip);
+  const block48 = b48 ? hmac(cfg.lookupKey, `ip48|${b48}`) : null;
 
   // 1) Limites globais (entre empresas): espera de reenvio, IP, número e teto diário da plataforma.
   await withPlatform(db, async (tx) => {
@@ -113,10 +136,13 @@ export async function requestCode(db: Db, cfg: Config, provider: WhatsAppProvide
     }
     if (await countEvents(tx, 'otp_ip', ipHash, HOUR) >= cfg.otp.perIpHour) throw tooMany(HOUR / 1000);
     if (await countEvents(tx, 'otp_ip', ipHash, DAY) >= cfg.otp.perIpDay) throw tooMany(DAY / 1000);
+    // Bloco IPv6 maior (/48): quem tem um /48 tem 65 mil blocos /64; o limite agregado (maior) vale para todos eles.
+    if (block48 && await countEvents(tx, 'otp_ip48', block48, HOUR) >= cfg.otp.perBlockHour) throw tooMany(HOUR / 1000);
     if (await countEvents(tx, 'otp_phone', pg, HOUR) >= cfg.otp.perPhoneHour) throw tooMany(HOUR / 1000);
     if (await countEvents(tx, 'otp_phone', pg, DAY) >= cfg.otp.perPhoneDay) throw tooMany(DAY / 1000);
     // Conta a tentativa antes de enviar: falha no envio também consome cota (não dá para "testar de graça").
     await tx.execute(sql`INSERT INTO rate_events (kind, key_hash) VALUES ('otp_ip', ${ipHash}), ('otp_phone', ${pg}), ('otp_all', 'all'), ('otp_cool', ${coolKey})`);
+    if (block48) await tx.execute(sql`INSERT INTO rate_events (kind, key_hash) VALUES ('otp_ip48', ${block48})`);
   });
 
   // 2) Limites da empresa + criação do desafio.

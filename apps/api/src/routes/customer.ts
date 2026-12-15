@@ -112,6 +112,13 @@ export default async function customerRoutes(app: FastifyInstance) {
       if (n >= t.maxActiveBookings) {
         throw new HttpError(409, 'too_many_bookings', `Você já tem ${n} horário(s) marcado(s). Cancele ou espere um deles passar para marcar outro.`);
       }
+      // Anti-"segurar horário": quem cancelou (ou remarcou) muitas vezes nas últimas 24 h não marca de novo agora.
+      // Cancelar continua sempre liberado — devolver um horário é bom para todos.
+      const cancels = Number((await tx.execute<{ n: string }>(sql`SELECT count(*) AS n FROM appointments
+          WHERE tenant_id = ${t.id} AND customer_id = ${c.id} AND cancelled_by = 'customer' AND cancelled_at > now() - interval '1 day'`)).rows[0]?.n ?? 0);
+      if (cancels >= app.config.maxCustomerCancelsPerDay) {
+        throw new HttpError(429, 'too_many_cancellations', 'Você cancelou vários horários hoje. Para marcar de novo, tente amanhã ou fale com a empresa.', { retryAfter: 3600 });
+      }
       return book(tx, t, c.id, { serviceId: b.serviceId, professionalId: b.professionalId ?? null, startsAt: b.startsAt });
     });
     await app.audit(req, { actor: `customer:${c.id}`, action: 'appointment.create', outcome: 'success', target: a.id });

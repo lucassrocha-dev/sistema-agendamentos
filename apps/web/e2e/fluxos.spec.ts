@@ -40,6 +40,11 @@ test('cliente agenda, remarca e cancela sem senha', async ({ page }, info) => {
   await expect(page.getByRole('heading', { name: 'Com quem?' })).toBeVisible();
   await page.getByRole('button', { name: /Tanto faz/ }).click();
 
+  // Escolhe um dia que não seja hoje: um horário de hoje pode cair dentro da antecedência de cancelamento,
+  // e aí (corretamente) a pessoa não pode mais remarcar pelo app — o teste dependeria da hora em que roda.
+  const days = page.getByRole('radiogroup', { name: 'Dia' }).getByRole('radio');
+  await expect(days.first()).toBeVisible();
+  await days.nth(1).click();
   const times = page.getByRole('radiogroup', { name: 'Horário' }).getByRole('radio');
   await expect(times.first()).toBeVisible();
   await times.first().click();
@@ -68,6 +73,7 @@ test('cliente agenda, remarca e cancela sem senha', async ({ page }, info) => {
 
   // Remarcar
   await page.getByRole('button', { name: 'Remarcar' }).click();
+  await page.getByRole('radiogroup', { name: 'Dia' }).getByRole('radio').nth(2).click(); // outro dia futuro (ver acima)
   const newTimes = page.getByRole('radiogroup', { name: 'Horário' }).getByRole('radio');
   await expect(newTimes.first()).toBeVisible();
   await newTimes.first().click();

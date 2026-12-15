@@ -4,11 +4,11 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { sql } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { normalizePhone, maskPhone, PHONE_ERRORS } from '@agenda/shared';
-import { withTenant, type Tx } from '../db/pool.ts';
+import { withPlatform, withTenant, type Tx } from '../db/pool.ts';
 import { HttpError, readCookie, cookieName, safeErrorForLog } from '../http.ts';
 import { seal, open, sha256 } from '../crypto.ts';
 import { issueChallenge, checkSolution, consumeChallenge } from '../pow.ts';
-import { requestCode, verifyCode, phoneHashFor, type Purpose } from '../otp.ts';
+import { requestCode, verifyCode, phoneHashFor, ipHashFor, powDifficultyFor, type Purpose } from '../otp.ts';
 import { createSession, findSession, revokeSession, TOKEN_RE } from '../sessions.ts';
 import { checkTotp, newTotpSecret, totpUri, newRecoveryCodes, hashRecoveryCode } from '../security.ts';
 import type { TenantCtx } from '../app.ts';
@@ -36,14 +36,30 @@ async function totpLocked(tx: Tx, staffId: string): Promise<boolean> {
 }
 
 async function platform(app: FastifyInstance) {
-  app.post('/pow', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async () => {
-    const c = issueChallenge(app.config.powKey, app.config.pow.difficulty, app.config.pow.ttlMs);
-    return c;
+  app.post('/pow', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const difficulty = await powDifficultyFor(app.db, app.config, req.ip);
+    return issueChallenge(app.config.powKey, difficulty, app.config.pow.ttlMs, Date.now(), ipHashFor(app.config, req.ip));
   });
 }
 
 async function tenant(app: FastifyInstance) {
   const cfg = app.config;
+
+  /**
+   * Pedido de código negado: no máximo 1 registro de auditoria por IP (bloco) a cada 10 min. Um robô
+   * martelando o endpoint não incha a trilha de auditoria (que é encadeada e cresce para sempre).
+   */
+  async function auditDenied(req: FastifyRequest, e164: string, details: Record<string, unknown>) {
+    const key = ipHashFor(cfg, req.ip);
+    const first = await withPlatform(app.db, async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'audit-deny:' + key}))`);
+      const seen = (await tx.execute(sql`SELECT 1 FROM rate_events WHERE kind = 'audit_deny' AND key_hash = ${key}
+          AND created_at > now() - interval '10 minutes' LIMIT 1`)).rows.length > 0;
+      if (!seen) await tx.execute(sql`INSERT INTO rate_events (kind, key_hash) VALUES ('audit_deny', ${key})`);
+      return !seen;
+    });
+    if (first) await app.audit(req, { action: 'auth.code_request', outcome: 'denied', target: maskPhone(e164), details: { ...details, sampled: '1 por IP a cada 10 min' } });
+  }
 
   // ---------- 1) pedir código ----------
   app.post('/auth/code', {
@@ -62,9 +78,9 @@ async function tenant(app: FastifyInstance) {
     const t = req.tenant!;
     const b = req.body as { phone: string; purpose: Purpose; pow: { challenge: string; nonce: string } };
     const e164 = parsePhone(t, b.phone);
-    const pow = checkSolution(cfg.powKey, cfg.pow.difficulty, b.pow.challenge, b.pow.nonce);
+    const pow = checkSolution(cfg.powKey, cfg.pow.difficulty, b.pow.challenge, b.pow.nonce, Date.now(), ipHashFor(cfg, req.ip));
     if (!pow.ok || !(await consumeChallenge(app.db, pow.id, pow.exp))) {
-      await app.audit(req, { action: 'auth.code_request', outcome: 'denied', target: maskPhone(e164), details: { reason: pow.ok ? 'pow_replay' : `pow_${pow.reason}` } });
+      await auditDenied(req, e164, { reason: pow.ok ? 'pow_replay' : `pow_${pow.reason}` });
       throw new HttpError(400, 'pow_failed', 'Não conseguimos confirmar o pedido. Tente de novo.');
     }
     let result;
@@ -84,7 +100,7 @@ async function tenant(app: FastifyInstance) {
       });
     } catch (err) {
       if (err instanceof HttpError) {
-        await app.audit(req, { action: 'auth.code_request', outcome: 'denied', target: maskPhone(e164), details: { purpose: b.purpose, reason: err.code } });
+        await auditDenied(req, e164, { purpose: b.purpose, reason: err.code });
       }
       throw err;
     }

@@ -8,7 +8,7 @@ import { sql } from 'drizzle-orm';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { requestCode as requestCodeRaw, ipLimitKey, type RequestCodeInput } from '../src/otp.ts';
-import { OWNER_URL, setup, teardown, seedTenant, call, requestCode, randomPhone, randomIp, loginStaff, loginCustomer, freeSlot, owner, cookieFrom,
+import { OWNER_URL, powFor, setup, teardown, seedTenant, call, requestCode, randomPhone, randomIp, loginStaff, loginCustomer, freeSlot, owner, cookieFrom,
   type Ctx, type Seeded } from './helpers.ts';
 
 let ctx: Ctx; let T: Seeded;
@@ -270,5 +270,74 @@ describe('R14 (S4) desligar o servidor espera os envios de código em segundo pl
     expect(done).toBe(false);
     await app2.close();
     expect(done).toBe(true);
+  });
+});
+
+// ---------------- Reforços S3 (pendências da revisão), cada um com teste antes da correção ----------------
+describe('R15 (S3) prova anti-robô vale só para quem pediu o desafio', () => {
+  it('desafio resolvido num IP (bloco) e usado de outro → recusado', async () => {
+    await clearRate();
+    const pow = await powFor(ctx, '10.20.30.40');
+    const r = await call(ctx, 'POST', url('/auth/code'), { ip: '10.20.30.41', body: { phone: randomPhone(), purpose: 'customer', pow } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toBe('pow_failed');
+  });
+});
+
+describe('R16 (S3) desafio fica mais difícil para quem pede muitos códigos', () => {
+  it('depois de vários pedidos do mesmo bloco, a dificuldade sobe', async () => {
+    await clearRate();
+    const ip = '2001:db8:aa:bb::1';
+    const d0 = (await call(ctx, 'POST', '/api/v1/pow', { ip })).json().difficulty as number;
+    for (let i = 0; i < 6; i++) {
+      await otpRequest(ctx, { tenant: { id: T.tenantId, otpDailyBudget: 1000 }, e164: randomPhone(), purpose: 'customer', ip: `2001:db8:aa:bb::${i + 2}` });
+    }
+    const d1 = (await call(ctx, 'POST', '/api/v1/pow', { ip })).json().difficulty as number;
+    expect(d1).toBeGreaterThan(d0);
+  });
+});
+
+describe('R17 (S3) limite agregado por bloco IPv6 maior (/48)', () => {
+  it('31 pedidos vindos de 31 blocos /64 diferentes do mesmo /48 → o último é recusado', async () => {
+    await clearRate();
+    const statuses: number[] = [];
+    for (let i = 1; i <= 31; i++) {
+      statuses.push(await otpRequest(ctx, { tenant: { id: T.tenantId, otpDailyBudget: 1000 }, e164: randomPhone(), purpose: 'customer', ip: `2001:db8:77:${i.toString(16)}::1` })
+        .then(() => 202, (e: { statusCode?: number }) => e.statusCode ?? 500));
+    }
+    expect(statuses.slice(0, 30).every((s) => s === 202)).toBe(true);
+    expect(statuses.at(-1)).toBe(429);
+  });
+});
+
+describe('R18 (S3) reservar e cancelar sem parar não segura horários', () => {
+  it('depois de 6 cancelamentos em 24 h, o cliente não marca de novo hoje (cancelar continua livre)', async () => {
+    await clearRate(); await ageCodes();
+    const S = await seedTenant(ctx.cfg, 'rev-squat');
+    const { cookie } = await loginCustomer(ctx, 'rev-squat');
+    const u = (p: string) => `/api/v1/t/rev-squat${p}`;
+    for (let i = 0; i < 6; i++) {
+      const slot = await freeSlot(ctx, 'rev-squat', S.serviceId);
+      const b = await call(ctx, 'POST', u('/appointments'), { cookie, body: { serviceId: S.serviceId, startsAt: slot.startsAt } });
+      expect(b.statusCode, `agendamento ${i + 1}`).toBe(201);
+      expect((await call(ctx, 'POST', u(`/appointments/${b.json().id}/cancel`), { cookie })).statusCode).toBe(200);
+    }
+    const slot = await freeSlot(ctx, 'rev-squat', S.serviceId);
+    const r = await call(ctx, 'POST', u('/appointments'), { cookie, body: { serviceId: S.serviceId, startsAt: slot.startsAt } });
+    expect(r.statusCode).toBe(429);
+  });
+});
+
+describe('R19 (S3) pedidos negados em massa não incham a auditoria', () => {
+  it('20 provas anti-robô inválidas do mesmo IP → no máximo 2 linhas de auditoria', async () => {
+    await clearRate();
+    const ip = randomIp();
+    const before = await owner((c) => c.query<{ n: string }>("SELECT count(*) AS n FROM audit_log WHERE action = 'auth.code_request' AND outcome = 'denied'"));
+    for (let i = 0; i < 20; i++) {
+      await ctx.app.inject({ method: 'GET', url: '/health/live' });
+      await call(ctx, 'POST', url('/auth/code'), { ip, body: { phone: randomPhone(), purpose: 'customer', pow: { challenge: 'x', nonce: '1' } } });
+    }
+    const after = await owner((c) => c.query<{ n: string }>("SELECT count(*) AS n FROM audit_log WHERE action = 'auth.code_request' AND outcome = 'denied'"));
+    expect(Number(after.rows[0]!.n) - Number(before.rows[0]!.n)).toBeLessThanOrEqual(2);
   });
 });

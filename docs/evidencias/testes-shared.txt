@@ -1,17 +1,17 @@
 
  RUN  v5.1.2 E:/PROJETOS/sistema-agendamentos/packages/shared
 
- ✓ test/shared.test.ts > telefone > aceita formatos comuns de celular brasileiro 3ms
+ ✓ test/shared.test.ts > telefone > aceita formatos comuns de celular brasileiro 2ms
  ✓ test/shared.test.ts > telefone > recusa fixo, DDD inexistente, lixo e estrangeiro (padrão só Brasil) 1ms
  ✓ test/shared.test.ts > telefone > outros países só quando liberados 0ms
  ✓ test/shared.test.ts > telefone > formata e mascara 0ms
- ✓ test/shared.test.ts > datas no fuso da empresa > converte horário local para UTC 18ms
+ ✓ test/shared.test.ts > datas no fuso da empresa > converte horário local para UTC 16ms
  ✓ test/shared.test.ts > datas no fuso da empresa > dias e horas válidos 0ms
- ✓ test/shared.test.ts > datas no fuso da empresa > preço em reais 4ms
+ ✓ test/shared.test.ts > datas no fuso da empresa > preço em reais 3ms
  ✓ test/shared.test.ts > contraste (acessibilidade do tema) > escolhe texto legível sobre a cor da marca 0ms
 
  Test Files  1 passed (1)
       Tests  8 passed (8)
-   Start at  02:06:04
-   Duration  244ms (tests 41%, import 26%, transform 25%, worker 9%)
+   Start at  12:26:29
+   Duration  310ms (tests 42%, import 32%, transform 17%, worker 8%)
 

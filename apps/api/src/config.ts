@@ -30,9 +30,10 @@ export interface Config {
   otp: {
     ttlMs: number; maxAttempts: number; resendCooldownMs: number;
     lockWaitMs: number;
-    perPhoneHour: number; perPhoneDay: number; perIpHour: number; perIpDay: number; globalDaily: number;
+    perPhoneHour: number; perPhoneDay: number; perIpHour: number; perIpDay: number; perBlockHour: number; globalDaily: number;
   };
   pow: { difficulty: number; ttlMs: number };
+  maxCustomerCancelsPerDay: number;
   session: { customerIdleMs: number; customerAbsMs: number; staffIdleMs: number; staffAbsMs: number; preMfaMs: number };
   limits: { globalPerMin: number; jsonBytes: number; logoBytes: number };
 }
@@ -106,9 +107,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
       perPhoneDay: int(env.OTP_PER_PHONE_DAY, 10, 1, 500, 'OTP_PER_PHONE_DAY'),
       perIpHour: int(env.OTP_PER_IP_HOUR, 10, 1, 10000, 'OTP_PER_IP_HOUR'),
       perIpDay: int(env.OTP_PER_IP_DAY, 30, 1, 100000, 'OTP_PER_IP_DAY'),
+      perBlockHour: int(env.OTP_PER_BLOCK48_HOUR, 30, 1, 100000, 'OTP_PER_BLOCK48_HOUR'),
       globalDaily: int(env.OTP_GLOBAL_DAILY, 2000, 1, 10_000_000, 'OTP_GLOBAL_DAILY'),
     },
     pow: { difficulty: int(env.POW_DIFFICULTY, 16, 0, 24, 'POW_DIFFICULTY'), ttlMs: 5 * MIN },
+    maxCustomerCancelsPerDay: int(env.MAX_CUSTOMER_CANCELS_DAY, 6, 1, 1000, 'MAX_CUSTOMER_CANCELS_DAY'),
     session: { customerIdleMs: 30 * DAY, customerAbsMs: 90 * DAY, staffIdleMs: 60 * MIN, staffAbsMs: 12 * 60 * MIN, preMfaMs: 10 * MIN },
     limits: { globalPerMin: int(env.RATE_GLOBAL_PER_MIN, 300, 10, 100000, 'RATE_GLOBAL_PER_MIN'), jsonBytes: 64 * 1024, logoBytes: 256 * 1024 },
   };
