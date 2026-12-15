@@ -217,8 +217,10 @@ export async function buildApp(opts: { config: Config; db: Db; whatsapp: WhatsAp
       const v = err.validation[0];
       return reply.code(400).send({ error: 'invalid_request', message: 'Confira os dados enviados.', field: v?.instancePath || v?.params?.missingProperty || undefined });
     }
-    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
-    if (status === 500) req.log.error({ err }, 'erro interno');
+    const status = err instanceof HttpError ? err.statusCode
+      : (err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500);
+    if (err instanceof HttpError && status >= 500) req.log.warn({ code: err.code }, err.message);
+    if (status === 500 && !(err instanceof HttpError)) req.log.error({ err }, "erro interno");
     return reply.code(status).send({
       error: err.expose && err instanceof HttpError ? err.code : (status === 500 ? 'internal_error' : 'request_error'),
       message: err.expose && err instanceof HttpError ? err.message : (GENERIC[status] ?? 'Algo deu errado. Tente de novo.'),

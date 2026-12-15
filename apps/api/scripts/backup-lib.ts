@@ -58,7 +58,8 @@ export async function runBackup(env: Env, opts: { keep?: number } = {}) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const out = path.join(dir, `agendamentos-${stamp}.agbk`);
   try {
-    await run(pgBin(env, 'pg_dump'), ['--format=custom', '--no-password', `--file=${plain}`], url);
+    // A extensão btree_gist pertence ao superusuário e já existe em todo banco criado pelo setup-db.
+    await run(pgBin(env, 'pg_dump'), ['--format=custom', '--no-password', '--exclude-extension=btree_gist', `--file=${plain}`], url);
     const iv = crypto.randomBytes(IV_LEN);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(MAGIC);
