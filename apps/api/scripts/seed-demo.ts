@@ -8,7 +8,7 @@ const DEMOS = [
     ownerName: 'Ana (dona)', ownerPhone: '11990000001',
     about: 'Um estúdio pequeno e tranquilo, pensado para você sair renovada sem pressa.\n\nTrabalhamos só com hora marcada, então ninguém espera: você chega, toma um café e é atendida no seu horário.',
     address: 'Rua das Acácias, 210, Vila Mariana, São Paulo, SP', contactPhone: '(11) 3333-0001',
-    theme: { primary: '#7c3aed', accent: '#f59e0b', background: '#faf7ff', surface: '#ffffff', text: '#1c1530', font: 'jakarta', radius: 'round', mode: 'light' },
+    theme: { primary: '#9c4f72', accent: '#f2c6d2', background: '#fdf8f9', surface: '#ffffff', text: '#3b2631', font: 'delicate', radius: 'round', mode: 'light' },
     services: [['Corte feminino', 'Lavagem, corte e finalização', 60, 9000], ['Escova', 'Escova modeladora', 45, 6000],
       ['Manicure', 'Cutilagem e esmaltação', 40, 4000], ['Design de sobrancelha', 'Com pinça e linha', 30, 4500]],
     pros: [['Juliana', 'Cabeleireira há 10 anos', [0, 1]], ['Marcos', 'Especialista em cortes', [0, 1]], ['Bia', 'Manicure e designer', [2, 3]]],

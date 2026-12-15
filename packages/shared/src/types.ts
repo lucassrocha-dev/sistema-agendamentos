@@ -2,7 +2,7 @@
 
 export interface ThemeDto {
   primary?: string; accent?: string; background?: string; surface?: string; text?: string;
-  font?: 'jakarta' | 'serif' | 'rounded' | 'system'; radius?: 'soft' | 'round' | 'square'; mode?: 'light' | 'dark';
+  font?: 'jakarta' | 'serif' | 'rounded' | 'system' | 'delicate'; radius?: 'soft' | 'round' | 'square'; mode?: 'light' | 'dark';
 }
 
 export interface ServiceDto { id: string; name: string; description: string; durationMin: number; priceCents: number; professionalIds: string[] }

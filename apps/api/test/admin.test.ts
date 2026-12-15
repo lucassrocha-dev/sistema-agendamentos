@@ -62,6 +62,9 @@ describe('catálogo e validação', () => {
     expect((await call(ctx, 'PUT', url('/settings'), { cookie: ownerCookie, body: { ...base, timezone: 'Marte/Olympus' } })).statusCode).toBe(400);
     expect((await call(ctx, 'PUT', url('/settings'), { cookie: ownerCookie, body: { ...base, name: '<img src=x onerror=alert(1)>' } })).statusCode).toBe(400);
     expect((await call(ctx, 'PUT', url('/settings'), { cookie: ownerCookie, body: { ...base, otpDailyBudget: 99999 } })).statusCode).toBe(400);
+    // Estilo de letra "Delicada" é aceito; nome de fonte fora da lista (ex.: tentativa de injetar CSS) não.
+    expect((await call(ctx, 'PUT', url('/settings'), { cookie: ownerCookie, body: { ...base, theme: { primary: '#9c4f72', font: 'delicate' } } })).statusCode).toBe(200);
+    expect((await call(ctx, 'PUT', url('/settings'), { cookie: ownerCookie, body: { ...base, theme: { font: "x'; } body{display:none" } } })).statusCode).toBe(400);
   });
 });
 

@@ -599,6 +599,7 @@ interface Settings {
 const COLOR_FIELDS: [keyof ThemeDto, string][] = [['primary', 'Cor principal'], ['accent', 'Cor de destaque'], ['background', 'Fundo'], ['surface', 'Cartões'], ['text', 'Texto']];
 const PRESETS: [string, Required<ThemeDto>][] = [
   ['Violeta', DEFAULT_THEME],
+  ['Rosé delicado', { primary: '#9c4f72', accent: '#f2c6d2', background: '#fdf8f9', surface: '#ffffff', text: '#3b2631', font: 'delicate', radius: 'round', mode: 'light' }],
   ['Noite dourada', { primary: '#d4a017', accent: '#e85d3a', background: '#121417', surface: '#1d2026', text: '#f2efe8', font: 'serif', radius: 'square', mode: 'dark' }],
   ['Verde-água', { primary: '#0f766e', accent: '#f97316', background: '#f2fbf9', surface: '#ffffff', text: '#11302c', font: 'rounded', radius: 'round', mode: 'light' }],
   ['Rosa', { primary: '#be185d', accent: '#0ea5e9', background: '#fff5f8', surface: '#ffffff', text: '#2a1020', font: 'jakarta', radius: 'soft', mode: 'light' }],
@@ -704,7 +705,7 @@ function AppearanceTab({ tenant, base, onChange }: { tenant: TenantPublicDto; ba
           <div className="grid grid-cols-3 gap-3">
             <Field id="st-font" label="Letra">
               <select id="st-font" className={inputCls} value={theme.font} onChange={(e) => setTheme('font', e.target.value)}>
-                <option value="jakarta">Moderna</option><option value="serif">Clássica</option><option value="rounded">Arredondada</option><option value="system">Do aparelho</option>
+                <option value="jakarta">Moderna</option><option value="serif">Clássica</option><option value="rounded">Arredondada</option><option value="system">Do aparelho</option><option value="delicate">Delicada</option>
               </select>
             </Field>
             <Field id="st-rad" label="Cantos">

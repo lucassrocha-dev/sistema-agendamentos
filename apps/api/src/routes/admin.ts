@@ -363,7 +363,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       primary: { type: 'string', pattern: HEX_COLOR_RE.source }, accent: { type: 'string', pattern: HEX_COLOR_RE.source },
       background: { type: 'string', pattern: HEX_COLOR_RE.source }, surface: { type: 'string', pattern: HEX_COLOR_RE.source },
       text: { type: 'string', pattern: HEX_COLOR_RE.source },
-      font: { type: 'string', enum: ['jakarta', 'serif', 'rounded', 'system'] }, radius: { type: 'string', enum: ['soft', 'round', 'square'] },
+      font: { type: 'string', enum: ['jakarta', 'serif', 'rounded', 'system', 'delicate'] }, radius: { type: 'string', enum: ['soft', 'round', 'square'] },
       mode: { type: 'string', enum: ['light', 'dark'] },
     },
   } as const;

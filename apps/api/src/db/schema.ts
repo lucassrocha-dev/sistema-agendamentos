@@ -7,7 +7,7 @@ const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' 
 
 export interface Theme {
   primary?: string; accent?: string; background?: string; surface?: string; text?: string;
-  font?: 'jakarta' | 'serif' | 'rounded' | 'system'; radius?: 'soft' | 'round' | 'square'; mode?: 'light' | 'dark';
+  font?: 'jakarta' | 'serif' | 'rounded' | 'system' | 'delicate'; radius?: 'soft' | 'round' | 'square'; mode?: 'light' | 'dark';
 }
 
 export const tenants = pgTable('tenants', {
