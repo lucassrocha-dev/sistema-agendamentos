@@ -1,6 +1,7 @@
 // Componentes compartilhados: casca com a marca da empresa, botões, campos, login por celular e confirmação.
 import { useEffect, useMemo, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { Link } from 'react-router';
 import { normalizePhone, PHONE_ERRORS, type TenantPublicDto } from '@agenda/shared';
 import { api, ApiError, tenantPath } from './api.ts';
 import { createPowPool, fetchPowToken } from './pow.ts';
@@ -16,22 +17,39 @@ export function Shell({ tenant, children, wide = false }: { tenant: TenantPublic
   );
 }
 
-export function BrandHeader({ tenant, compact = false, right }: { tenant: TenantPublicDto; compact?: boolean; right?: ReactNode }) {
+export function BrandHeader({ tenant, compact = false, right, children, home }: { tenant: TenantPublicDto; compact?: boolean; right?: ReactNode; children?: ReactNode; home?: string }) {
   const initials = tenant.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   if (!compact) {
     // Abertura: faixa inteira na cor da empresa — a identidade dela é a primeira coisa que o cliente vê.
+    // Com banner, a foto da empresa vira o fundo; um degradê escuro garante que o nome continue legível.
+    const banner = tenant.bannerUrl;
     return (
-      <header className="-mx-4 mb-2 bg-brand text-on-brand px-5 pt-5 pb-7 rounded-b-[calc(var(--radius)*1.6)] relative overflow-hidden">
-        <span aria-hidden className="absolute -right-10 -top-12 size-44 rounded-full bg-accent opacity-90" />
-        <span aria-hidden className="absolute right-16 top-20 size-10 rounded-full border-[3px] border-on-brand/40" />
+      <header className={cx('-mx-4 mb-2 px-5 pt-5 pb-7 rounded-b-[calc(var(--radius)*1.6)] relative overflow-hidden isolate',
+        banner ? 'text-white min-h-56 flex flex-col justify-between bg-[#1b1b1f]' : 'bg-brand text-on-brand')}>
+        {banner ? (
+          <>
+            <img src={banner} alt="" className="absolute inset-0 -z-10 size-full object-cover" />
+            <span aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-black/75 via-black/35 to-black/10" />
+          </>
+        ) : (
+          <>
+            <span aria-hidden className="absolute -right-10 -top-12 size-44 rounded-full bg-accent opacity-90" />
+            <span aria-hidden className="absolute right-16 top-20 size-10 rounded-full border-[3px] border-on-brand/40" />
+          </>
+        )}
         <div className="relative flex items-start justify-between gap-3">
           {tenant.logoUrl
             ? <img src={tenant.logoUrl} alt="" className="size-14 rounded-ui object-cover bg-surface" />
             : <span aria-hidden className="grid place-items-center size-14 rounded-ui bg-on-brand/15 font-extrabold text-lg">{initials}</span>}
           {right && <div className="rounded-full bg-surface text-ink px-4 py-2 text-[0.95rem] font-semibold shadow-sm [&_a]:no-underline">{right}</div>}
         </div>
-        <h1 className="relative mt-6 text-[2.15rem] font-extrabold leading-[1.05] tracking-tight">{tenant.name}</h1>
-        {tenant.tagline && <p className="relative mt-2 text-[1.02rem] leading-snug opacity-90 max-w-[30ch]">{tenant.tagline}</p>}
+        <div className="relative">
+          <h1 className={cx('mt-6 text-[2.15rem] font-extrabold leading-[1.05] tracking-tight', banner && '[text-shadow:0_2px_12px_rgb(0_0_0/0.35)]')}>
+            {home ? <Link to={home} className="hover:underline underline-offset-4">{tenant.name}</Link> : tenant.name}
+          </h1>
+          {tenant.tagline && <p className="mt-2 text-[1.02rem] leading-snug opacity-90 max-w-[30ch]">{tenant.tagline}</p>}
+          {children}
+        </div>
       </header>
     );
   }
@@ -41,7 +59,9 @@ export function BrandHeader({ tenant, compact = false, right }: { tenant: Tenant
         ? <img src={tenant.logoUrl} alt="" className={cx('rounded-ui object-cover bg-surface shrink-0', compact ? 'size-10' : 'size-14')} />
         : <span aria-hidden className={cx('grid place-items-center rounded-ui bg-brand text-on-brand font-bold shrink-0', compact ? 'size-10 text-sm' : 'size-14 text-lg')}>{initials}</span>}
       <div className="min-w-0 flex-1">
-        <h1 className={cx('font-extrabold leading-tight tracking-tight truncate', compact ? 'text-lg' : 'text-[1.7rem]')}>{tenant.name}</h1>
+        <h1 className={cx('font-extrabold leading-tight tracking-tight truncate', compact ? 'text-lg' : 'text-[1.7rem]')}>
+          {home ? <Link to={home} className="hover:underline underline-offset-4" aria-label={`${tenant.name}: página inicial`}>{tenant.name}</Link> : tenant.name}
+        </h1>
         {!compact && tenant.tagline && <p className="text-muted text-[0.95rem] leading-snug">{tenant.tagline}</p>}
       </div>
       {right}

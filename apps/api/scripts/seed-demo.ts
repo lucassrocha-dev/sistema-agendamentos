@@ -6,6 +6,8 @@ const DEMOS = [
   {
     slug: 'studio-aurora', name: 'Studio Aurora', tagline: 'Cabelo, unhas e sobrancelhas com hora marcada',
     ownerName: 'Ana (dona)', ownerPhone: '11990000001',
+    about: 'Um estúdio pequeno e tranquilo, pensado para você sair renovada sem pressa.\n\nTrabalhamos só com hora marcada, então ninguém espera: você chega, toma um café e é atendida no seu horário.',
+    address: 'Rua das Acácias, 210, Vila Mariana, São Paulo, SP', contactPhone: '(11) 3333-0001',
     theme: { primary: '#7c3aed', accent: '#f59e0b', background: '#faf7ff', surface: '#ffffff', text: '#1c1530', font: 'jakarta', radius: 'round', mode: 'light' },
     services: [['Corte feminino', 'Lavagem, corte e finalização', 60, 9000], ['Escova', 'Escova modeladora', 45, 6000],
       ['Manicure', 'Cutilagem e esmaltação', 40, 4000], ['Design de sobrancelha', 'Com pinça e linha', 30, 4500]],
@@ -14,6 +16,8 @@ const DEMOS = [
   {
     slug: 'barbearia-norte', name: 'Barbearia Norte', tagline: 'Corte e barba sem fila',
     ownerName: 'Carlos (dono)', ownerPhone: '21990000002',
+    about: 'Barbearia de bairro, do jeito clássico: toalha quente, navalha e conversa boa.\n\nMarque pelo celular e chegue na hora, sem fila.',
+    address: 'Rua do Porto, 45, Tijuca, Rio de Janeiro, RJ', contactPhone: '(21) 3333-0002',
     theme: { primary: '#d4a24c', accent: '#e85d3a', background: '#121212', surface: '#1e1e1e', text: '#f5efe6', font: 'serif', radius: 'square', mode: 'dark' },
     services: [['Corte', 'Máquina e tesoura', 30, 5000], ['Barba', 'Toalha quente e navalha', 30, 4000], ['Corte + barba', 'O combo completo', 60, 8000]],
     pros: [['Rafa', 'Barbeiro', [0, 1, 2]], ['Diego', 'Barbeiro', [0, 1, 2]]],
@@ -24,9 +28,14 @@ try {
   const { cfg, url } = adminConfig();
   await withOwnerClient(url, async (c) => {
     for (const d of DEMOS) {
+      // Texto de apresentação e endereço (fictícios): preenche só o que ainda estiver vazio.
+      const fill = () => c.query(`UPDATE tenants SET about = CASE WHEN about = '' THEN $2 ELSE about END,
+          address = CASE WHEN address = '' THEN $3 ELSE address END, contact_phone = CASE WHEN contact_phone = '' THEN $4 ELSE contact_phone END
+          WHERE slug = $1`, [d.slug, d.about, d.address, d.contactPhone]);
       const exists = (await c.query('SELECT 1 FROM tenants WHERE slug = $1', [d.slug])).rowCount;
-      if (exists) { console.log(`${d.slug}: já existe, pulando`); continue; }
+      if (exists) { await fill(); console.log(`${d.slug}: já existe (apresentação completada se estava vazia)`); continue; }
       const { tenantId } = await createTenant(c, cfg, { ...d, theme: { ...d.theme }, inviteHours: 24 * 30 });
+      await fill();
       const sids: string[] = [];
       for (const [i, [name, description, dur, price]] of d.services.entries()) {
         sids.push((await c.query<{ id: string }>('INSERT INTO services (tenant_id, name, description, duration_min, price_cents, sort) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',

@@ -52,7 +52,7 @@ function Mine({ tenant }: { tenant: TenantPublicDto }) {
     setMe(null); setState('login'); setMsg(null);
   }
 
-  const header = <BrandHeader tenant={tenant} compact right={<Link to={`/${tenant.slug}`} className="text-[0.95rem] font-semibold underline underline-offset-4 shrink-0">Agendar</Link>} />;
+  const header = <BrandHeader tenant={tenant} compact right={<Link to={`/${tenant.slug}/agendar`} className="text-[0.95rem] font-semibold underline underline-offset-4 shrink-0">Agendar</Link>} />;
 
   if (moving) {
     return <Shell tenant={tenant}>{header}<Reschedule tenant={tenant} appt={moving} onClose={(done) => { setMoving(null); if (done) { setMsg({ tone: 'info', text: 'Horário alterado.' }); void load(); } }} /></Shell>;
@@ -76,7 +76,7 @@ function Mine({ tenant }: { tenant: TenantPublicDto }) {
             {me.upcoming.length === 0 && (
               <div className="rounded-ui bg-brand-soft p-5 flex flex-col gap-3 items-start">
                 <p>Você não tem horários marcados.</p>
-                <Link to={`/${tenant.slug}`} className="min-h-12 px-5 rounded-ui bg-brand text-on-brand font-semibold grid place-items-center">Agendar agora</Link>
+                <Link to={`/${tenant.slug}/agendar`} className="min-h-12 px-5 rounded-ui bg-brand text-on-brand font-semibold grid place-items-center">Agendar agora</Link>
               </div>
             )}
             {me.upcoming.map((a) => (

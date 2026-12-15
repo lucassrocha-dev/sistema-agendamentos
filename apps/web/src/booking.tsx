@@ -1,7 +1,7 @@
 // Fluxo do cliente: serviço → profissional → horário → (código pelo WhatsApp) → confirmar → comprovante.
 // Princípios: um toque por decisão, pular o que não precisa ser perguntado, nunca perder o que já foi escolhido.
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { addDays, dayInTz, formatPrice, type AppointmentDto, type AvailabilityDto, type SlotDto, type TenantPublicDto } from '@agenda/shared';
 import { api, ApiError, tenantPath } from './api.ts';
 import { BrandHeader, Button, Field, FullPageMessage, Notice, PhoneLogin, Shell, Spinner, cx, inputCls, useTenant } from './ui.tsx';
@@ -25,6 +25,7 @@ export default function BookingPage() {
 }
 
 function Booking({ tenant }: { tenant: TenantPublicDto }) {
+  const [params] = useSearchParams();
   const [step, setStep] = useState<Step>('service');
   const [serviceId, setServiceId] = useState<string | null>(null);
   const [proId, setProId] = useState<string | null>(null); // null = sem preferência
@@ -38,6 +39,13 @@ function Booking({ tenant }: { tenant: TenantPublicDto }) {
   const pro = tenant.professionals.find((p) => p.id === proId) ?? null;
 
   useEffect(() => { window.scrollTo({ top: 0 }); }, [step]);
+  // Veio da página de apresentação tocando num serviço: já começa com ele escolhido.
+  useEffect(() => {
+    const id = params.get('servico');
+    if (id && bookable.some((s) => s.id === id)) chooseService(id);
+    // só na abertura da página
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function chooseService(id: string) {
     setServiceId(id); setSlot(null);
@@ -62,7 +70,7 @@ function Booking({ tenant }: { tenant: TenantPublicDto }) {
 
   return (
     <Shell tenant={tenant}>
-      <BrandHeader tenant={tenant} compact={step !== 'service'}
+      <BrandHeader tenant={tenant} compact={step !== 'service'} home={`/${tenant.slug}`}
         right={<Link to={`/${tenant.slug}/meus-horarios`} className="text-[0.95rem] font-semibold underline underline-offset-4 shrink-0">Meus horários</Link>} />
       {step !== 'done' && <Progress index={STEP_INDEX[step]} />}
       {step !== 'service' && step !== 'done' && (
@@ -181,8 +189,10 @@ export function StickyBar({ children }: { children: React.ReactNode }) {
 }
 
 /** Faixa de dias + grade de horários. Reaproveitada na remarcação. */
-export function TimePicker({ tenant, serviceId, professionalId, selected, onPick }: {
+export function TimePicker({ tenant, serviceId, professionalId, selected, onPick, availabilityPath }: {
   tenant: TenantPublicDto; serviceId: string; professionalId: string | null; selected: SlotDto | null; onPick: (s: SlotDto) => void;
+  /** Painel: a equipe usa a própria rota de horários (sem antecedência mínima). */
+  availabilityPath?: string;
 }) {
   const tz = tenant.timezone;
   const today = useMemo(() => dayInTz(new Date(), tz), [tz]);
@@ -196,7 +206,7 @@ export function TimePicker({ tenant, serviceId, professionalId, selected, onPick
     let alive = true;
     setDays(null); setError(null);
     const qs = new URLSearchParams({ serviceId, from, days: '14', ...(professionalId ? { professionalId } : {}) });
-    api<AvailabilityDto>('GET', `${tenantPath(tenant.slug)}/availability?${qs}`)
+    api<AvailabilityDto>('GET', `${availabilityPath ?? `${tenantPath(tenant.slug)}/availability`}?${qs}`)
       .then((r) => {
         if (!alive) return;
         setDays(r.days);
@@ -205,7 +215,7 @@ export function TimePicker({ tenant, serviceId, professionalId, selected, onPick
       })
       .catch((e) => { if (alive) setError((e as Error).message); });
     return () => { alive = false; };
-  }, [tenant.slug, serviceId, professionalId, from]);
+  }, [tenant.slug, serviceId, professionalId, from, availabilityPath]);
 
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!days) return <Spinner label="Procurando horários livres" />;

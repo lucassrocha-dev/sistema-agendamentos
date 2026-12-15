@@ -32,11 +32,15 @@ test.afterEach(() => { expect(pageErrors, 'erros de JavaScript na página').toEq
 
 test('cliente agenda, remarca e cancela sem senha', async ({ page }, info) => {
   const p = plan(info.project.name);
+  // Primeira tela: apresentação da empresa (quem somos, serviços, onde fica).
   await page.goto(`/${p.book}`);
-  await expect(page.getByRole('heading', { name: 'O que você quer agendar?' })).toBeVisible();
+  for (const h of ['Quem somos', 'Serviços', 'Quem vai te atender', 'Onde estamos']) await expect(page.getByRole('heading', { name: h })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Abrir no mapa' })).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/search\//);
   await noHorizontalScroll(page);
 
-  await page.getByRole('button', { name: p.service }).click();
+  // Tocar num serviço já abre o agendamento com ele escolhido (vai direto para "Com quem?").
+  await page.getByRole('link', { name: p.service }).click();
+  await expect(page).toHaveURL(new RegExp(`/${p.book}/agendar\\?servico=`));
   await expect(page.getByRole('heading', { name: 'Com quem?' })).toBeVisible();
   await page.getByRole('button', { name: /Tanto faz/ }).click();
 
@@ -110,6 +114,16 @@ test('dono entra no painel com código + autenticador e personaliza', async ({ p
     await expect(page.getByRole('tab', { name: tab })).toBeVisible();
   }
 
+  // Marcar horário pelo painel (cliente no balcão ou por telefone).
+  await page.getByRole('button', { name: 'Marcar horário' }).click();
+  await expect(page.getByRole('heading', { name: 'Marcar horário para um cliente' })).toBeVisible();
+  await page.getByRole('radiogroup', { name: 'Horário' }).getByRole('radio').first().click();
+  await page.getByLabel('Nome do cliente').fill('Cliente do Balcão');
+  await page.getByLabel('Celular do cliente').fill(randomPhone());
+  await page.getByRole('button', { name: /^Marcar .*\d{2}:\d{2}$/ }).click();
+  await expect(page.getByText(/^Marcado: Cliente do Balcão/)).toBeVisible();
+  await expect(page.getByText('marcado pelo painel').first()).toBeVisible();
+
   // Personalização: novo serviço aparece para o cliente.
   await page.getByRole('tab', { name: 'Serviços' }).click();
   await page.getByRole('button', { name: 'Novo serviço' }).click();
@@ -130,6 +144,7 @@ test('dono entra no painel com código + autenticador e personaliza', async ({ p
 
   await page.getByRole('tab', { name: 'Aparência' }).click();
   await page.getByLabel('Frase de apresentação').fill('Agora com hora marcada pelo celular');
+  await page.getByLabel('Quem somos').fill('Texto novo de apresentação.\n\nSegundo parágrafo.');
   await page.getByRole('button', { name: 'Salvar alterações' }).click();
   await expect(page.getByText('Salvo. Os clientes já veem o novo visual.')).toBeVisible();
 
@@ -138,5 +153,6 @@ test('dono entra no painel com código + autenticador e personaliza', async ({ p
 
   await page.goto(`/${p.panel}`);
   await expect(page.getByText('Agora com hora marcada pelo celular')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Hidratação express/ })).toBeVisible();
+  await expect(page.getByText('Segundo parágrafo.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Hidratação express/ })).toBeVisible();
 });

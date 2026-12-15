@@ -63,7 +63,8 @@ const isExclusionViolation = (err: unknown): boolean => {
 export interface BookInput { serviceId: string; professionalId: string | null; startsAt: string }
 
 /** Cria o agendamento (dentro da transação do chamador). Valida o horário contra a disponibilidade real. */
-export async function book(tx: Tx, t: TenantCtx, customerId: string, input: BookInput, excludeAppointmentId: string | null = null) {
+export async function book(tx: Tx, t: TenantCtx, customerId: string, input: BookInput, excludeAppointmentId: string | null = null,
+  bookedBy: 'customer' | 'staff' = 'customer') {
   const start = new Date(input.startsAt);
   if (Number.isNaN(start.getTime())) throw new HttpError(400, 'invalid_time', 'Horário inválido');
   const day = dayInTz(start, t.timezone);
@@ -77,9 +78,9 @@ export async function book(tx: Tx, t: TenantCtx, customerId: string, input: Book
     try {
       await tx.execute(sql`SAVEPOINT try_book`);
       const ins = await tx.execute<{ id: string; starts_at: Date; ends_at: Date }>(sql`INSERT INTO appointments
-          (tenant_id, customer_id, professional_id, service_id, starts_at, ends_at, service_name, professional_name, price_cents)
+          (tenant_id, customer_id, professional_id, service_id, starts_at, ends_at, service_name, professional_name, price_cents, booked_by)
           VALUES (${t.id}, ${customerId}, ${proId}, ${av.service.id}, ${start.toISOString()}::timestamptz, ${end.toISOString()}::timestamptz,
-                  ${av.service.name}, ${av.proNames.get(proId) ?? ''}, ${av.service.price_cents})
+                  ${av.service.name}, ${av.proNames.get(proId) ?? ''}, ${av.service.price_cents}, ${bookedBy})
           RETURNING id, starts_at, ends_at`);
       await tx.execute(sql`RELEASE SAVEPOINT try_book`);
       return { id: ins.rows[0]!.id, professionalId: proId, professionalName: av.proNames.get(proId) ?? '', startsAt: start, endsAt: end, service: av.service };

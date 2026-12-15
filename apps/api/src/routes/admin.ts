@@ -8,6 +8,7 @@ import { withTenant, type Tx } from '../db/pool.ts';
 import { HttpError } from '../http.ts';
 import { open, seal } from '../crypto.ts';
 import { phoneHashFor } from '../otp.ts';
+import { availability, book } from '../booking.ts';
 import { revokeAllFor } from '../sessions.ts';
 import { verifyAudit } from '../security.ts';
 import { UUID } from './public.ts';
@@ -16,6 +17,8 @@ const idParams = { type: 'object', additionalProperties: false, required: ['id',
 const TEXT = (max: number, min = 0) => ({ type: 'string', minLength: min, maxLength: max, pattern: '^[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u115f\\u1160\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufeff\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}<>]*$' }) as const;
 const ISO = { type: 'string', maxLength: 40, pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})$' } as const;
 const INVITE_HOURS = 72;
+// Texto longo (apresentação): permite quebra de linha (\n) para parágrafos; o resto igual a TEXT (sem HTML, sem \r, sem invisíveis).
+const LONG_TEXT = (max: number) => ({ type: 'string', maxLength: max, pattern: '^[^\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u115f\\u1160\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufeff\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}<>]*$' }) as const;
 
 const isPg = (err: unknown, code: string) => {
   const e = err as { code?: string; cause?: { code?: string } };
@@ -51,8 +54,8 @@ export default async function adminRoutes(app: FastifyInstance) {
     const to = zonedTimeToUtc(addDays(q.from, q.days), 0, t.timezone).toISOString();
     const rows = await tx(req, async (db) => (await db.execute<{
       id: string; starts_at: Date; ends_at: Date; status: string; service_name: string; professional_id: string; professional_name: string;
-      price_cents: number; customer_name: string | null; phone_enc: string | null; cancelled_by: string | null;
-    }>(sql`SELECT a.id, a.starts_at, a.ends_at, a.status, a.service_name, a.professional_id, a.professional_name, a.price_cents, a.cancelled_by,
+      price_cents: number; customer_name: string | null; phone_enc: string | null; cancelled_by: string | null; booked_by: string;
+    }>(sql`SELECT a.id, a.starts_at, a.ends_at, a.status, a.service_name, a.professional_id, a.professional_name, a.price_cents, a.cancelled_by, a.booked_by,
               c.name AS customer_name, c.phone_enc
            FROM appointments a JOIN customers c ON c.id = a.customer_id AND c.tenant_id = a.tenant_id
            WHERE a.tenant_id = ${t.id} AND a.starts_at >= ${from}::timestamptz AND a.starts_at < ${to}::timestamptz
@@ -63,10 +66,71 @@ export default async function adminRoutes(app: FastifyInstance) {
       appointments: rows.map((r) => ({
         id: r.id, startsAt: new Date(r.starts_at).toISOString(), endsAt: new Date(r.ends_at).toISOString(), status: r.status,
         serviceName: r.service_name, professionalId: r.professional_id, professionalName: r.professional_name, priceCents: r.price_cents,
-        cancelledBy: r.cancelled_by, customerName: r.customer_name ?? 'Cliente removido',
+        cancelledBy: r.cancelled_by, bookedBy: r.booked_by, customerName: r.customer_name ?? 'Cliente removido',
         customerPhone: r.phone_enc ? formatPhone(open(cfg.keyring, r.phone_enc, `customer-phone|${t.id}`)) : null,
       })),
     };
+  });
+
+  // ---------------- agendamento manual (balcão / telefone) ----------------
+  // A equipe vê e marca horários sem a antecedência mínima (o cliente está ali na frente), mas com todo o resto:
+  // expediente, folgas, duração, nunca no passado e nunca em cima de outro horário (constraint do banco).
+  const staffTenant = (req: FastifyRequest) => ({ ...req.tenant!, minNoticeMin: 0 });
+
+  app.get('/availability', {
+    schema: {
+      querystring: {
+        type: 'object', additionalProperties: false, required: ['serviceId', 'from'],
+        properties: {
+          serviceId: { type: 'string', pattern: UUID }, professionalId: { type: 'string', pattern: UUID },
+          from: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, days: { type: 'integer', minimum: 1, maximum: 14, default: 7 },
+        },
+      },
+    },
+  }, async (req) => {
+    await anyStaff(req);
+    const t = staffTenant(req);
+    const q = req.query as { serviceId: string; professionalId?: string; from: string; days: number };
+    if (!isValidDay(q.from)) throw new HttpError(400, 'invalid_request', 'Data inválida');
+    const today = dayInTz(new Date(), t.timezone);
+    const from = q.from < today ? today : q.from;
+    if (from > addDays(today, t.maxDaysAhead)) return { timezone: t.timezone, days: {} };
+    const r = await tx(req, (db) => availability(db, t, { serviceId: q.serviceId, professionalId: q.professionalId ?? null, fromDay: from, days: q.days }));
+    return { timezone: t.timezone, days: r.days };
+  });
+
+  app.post('/appointments', {
+    config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['serviceId', 'startsAt', 'customerName', 'customerPhone'],
+        properties: {
+          serviceId: { type: 'string', pattern: UUID },
+          professionalId: { anyOf: [{ type: 'string', pattern: UUID }, { type: 'null' }] },
+          startsAt: ISO, customerName: TEXT(80, 1), customerPhone: { type: 'string', maxLength: 30 },
+        },
+      },
+    },
+  }, async (req, reply) => {
+    const st = await anyStaff(req);
+    const t = staffTenant(req);
+    const b = req.body as { serviceId: string; professionalId?: string | null; startsAt: string; customerName: string; customerPhone: string };
+    const p = normalizePhone(b.customerPhone, req.tenant!.allowedCountries);
+    if (!p.ok) throw new HttpError(400, 'invalid_phone', PHONE_ERRORS[p.reason]);
+    const name = clean(b.customerName);
+    if (!name) throw new HttpError(400, 'invalid_request', 'Informe o nome do cliente.');
+    const a = await tx(req, async (db) => {
+      // Cliente identificado pelo celular (o mesmo login do app). Se já existe, o nome que ELE escolheu é mantido.
+      const c = (await db.execute<{ id: string }>(sql`INSERT INTO customers (tenant_id, phone_hash, phone_enc, name)
+          VALUES (${t.id}, ${phoneHashFor(cfg, t.id, p.e164)}, ${seal(cfg.keyring, p.e164, `customer-phone|${t.id}`)}, ${name})
+          ON CONFLICT (tenant_id, phone_hash) DO UPDATE SET name = COALESCE(customers.name, EXCLUDED.name)
+          RETURNING id`)).rows[0]!;
+      return book(db, t, c.id, { serviceId: b.serviceId, professionalId: b.professionalId ?? null, startsAt: b.startsAt }, null, 'staff');
+    });
+    await app.audit(req, { actor: `staff:${st.id}`, action: 'appointment.create_by_staff', outcome: 'success', target: a.id,
+      details: { customer: maskPhone(p.e164) } });
+    return reply.code(201).send({ id: a.id, professionalId: a.professionalId, professionalName: a.professionalName,
+      startsAt: a.startsAt.toISOString(), endsAt: a.endsAt.toISOString(), serviceName: a.service.name });
   });
 
   app.post('/appointments/:id/status', {
@@ -307,7 +371,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.get('/settings', async (req) => {
     await owner(req);
     return tx(req, async (db) => (await db.execute(sql`SELECT slug, name, tagline, address, contact_phone AS "contactPhone", timezone, theme,
-        logo IS NOT NULL AS "hasLogo", logo_version AS "logoVersion", slot_step_min AS "slotStepMin", min_notice_min AS "minNoticeMin",
+        logo IS NOT NULL AS "hasLogo", logo_version AS "logoVersion", about, banner IS NOT NULL AS "hasBanner", banner_version AS "bannerVersion", slot_step_min AS "slotStepMin", min_notice_min AS "minNoticeMin",
         max_days_ahead AS "maxDaysAhead", cancel_notice_min AS "cancelNoticeMin", max_active_bookings AS "maxActiveBookings"
         FROM tenants WHERE id = ${req.tenant!.id}`)).rows[0]);
   });
@@ -322,19 +386,20 @@ export default async function adminRoutes(app: FastifyInstance) {
           timezone: { type: 'string', maxLength: 64 }, theme: themeSchema,
           slotStepMin: { type: 'integer', enum: [5, 10, 15, 20, 30, 60] }, minNoticeMin: { type: 'integer', minimum: 0, maximum: 10080 },
           maxDaysAhead: { type: 'integer', minimum: 1, maximum: 365 }, cancelNoticeMin: { type: 'integer', minimum: 0, maximum: 10080 },
-          maxActiveBookings: { type: 'integer', minimum: 1, maximum: 20 },
+          maxActiveBookings: { type: 'integer', minimum: 1, maximum: 20 }, about: LONG_TEXT(1200),
         },
       },
     },
   }, async (req) => {
     const st = await owner(req);
     const b = req.body as { name: string; tagline: string; address: string; contactPhone: string; timezone: string; theme: Record<string, string>;
-      slotStepMin: number; minNoticeMin: number; maxDaysAhead: number; cancelNoticeMin: number; maxActiveBookings: number };
+      slotStepMin: number; minNoticeMin: number; maxDaysAhead: number; cancelNoticeMin: number; maxActiveBookings: number; about?: string };
     if (!Intl.supportedValuesOf('timeZone').includes(b.timezone) && b.timezone !== 'UTC') throw new HttpError(400, 'invalid_timezone', 'Fuso horário inválido');
     await tx(req, (db) => db.execute(sql`UPDATE tenants SET name = ${clean(b.name)}, tagline = ${clean(b.tagline)}, address = ${clean(b.address)},
         contact_phone = ${b.contactPhone.trim()}, timezone = ${b.timezone}, theme = ${JSON.stringify(b.theme)}::jsonb,
         slot_step_min = ${b.slotStepMin}, min_notice_min = ${b.minNoticeMin}, max_days_ahead = ${b.maxDaysAhead},
-        cancel_notice_min = ${b.cancelNoticeMin}, max_active_bookings = ${b.maxActiveBookings} WHERE id = ${req.tenant!.id}`));
+        cancel_notice_min = ${b.cancelNoticeMin}, max_active_bookings = ${b.maxActiveBookings},
+        about = COALESCE(${b.about === undefined ? null : b.about.normalize('NFC').trim()}, about) WHERE id = ${req.tenant!.id}`));
     await app.audit(req, { actor: `staff:${st.id}`, action: 'settings.update', outcome: 'success' });
     return { ok: true };
   });
@@ -356,6 +421,32 @@ export default async function adminRoutes(app: FastifyInstance) {
       await app.audit(req, { actor: `staff:${st.id}`, action: 'settings.logo', outcome: 'success', details: { bytes: body.length, mime: real } });
       return { ok: true };
     });
+  });
+
+  // Banner (fundo do topo): até 1,5 MB, mesmas regras do logo, em contexto próprio por causa do limite maior.
+  await app.register(async (banner) => {
+    for (const mime of ['image/png', 'image/jpeg', 'image/webp']) {
+      banner.addContentTypeParser(mime, { parseAs: 'buffer', bodyLimit: cfg.limits.bannerBytes }, (_req, body, done) => done(null, body));
+    }
+    banner.put('/banner', { bodyLimit: cfg.limits.bannerBytes }, async (req) => {
+      const st = await owner(req);
+      const body = req.body as Buffer;
+      const declared = (req.headers['content-type'] ?? '').split(';')[0]!.trim();
+      const real = sniffImage(body);
+      if (!Buffer.isBuffer(body) || !real || real !== declared) {
+        throw new HttpError(415, 'invalid_image', 'Envie uma imagem PNG, JPG ou WebP de até 1,5 MB.');
+      }
+      await tx(req, (db) => db.execute(sql`UPDATE tenants SET banner = ${body}, banner_mime = ${real}, banner_version = banner_version + 1 WHERE id = ${req.tenant!.id}`));
+      await app.audit(req, { actor: `staff:${st.id}`, action: 'settings.banner', outcome: 'success', details: { bytes: body.length, mime: real } });
+      return { ok: true };
+    });
+  });
+
+  app.delete('/banner', async (req, reply) => {
+    const st = await owner(req);
+    await tx(req, (db) => db.execute(sql`UPDATE tenants SET banner = NULL, banner_mime = NULL, banner_version = banner_version + 1 WHERE id = ${req.tenant!.id}`));
+    await app.audit(req, { actor: `staff:${st.id}`, action: 'settings.banner_delete', outcome: 'success' });
+    return reply.code(204).send();
   });
 
   app.delete('/logo', async (req, reply) => {

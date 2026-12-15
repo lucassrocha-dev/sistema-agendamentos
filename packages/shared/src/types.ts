@@ -10,7 +10,9 @@ export interface ProfessionalDto { id: string; name: string; bio: string; servic
 
 export interface TenantPublicDto {
   slug: string; name: string; tagline: string; address: string; contactPhone: string; timezone: string;
-  theme: ThemeDto; logoUrl: string | null;
+  theme: ThemeDto; logoUrl: string | null; bannerUrl: string | null;
+  /** Texto de apresentação da empresa (parágrafos separados por linha em branco). */
+  about: string;
   rules: { minNoticeMin: number; maxDaysAhead: number; cancelNoticeMin: number; slotStepMin: number };
   services: ServiceDto[]; professionals: ProfessionalDto[];
 }

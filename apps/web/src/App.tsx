@@ -1,5 +1,6 @@
 import { Routes, Route, Link } from 'react-router';
 import BookingPage from './booking.tsx';
+import LandingPage from './landing.tsx';
 import MinePage from './mine.tsx';
 import PanelPage from './panel.tsx';
 import { FullPageMessage } from './ui.tsx';
@@ -22,7 +23,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Home />} />
-      <Route path="/:slug" element={<BookingPage />} />
+      <Route path="/:slug" element={<LandingPage />} />
+      <Route path="/:slug/agendar" element={<BookingPage />} />
       <Route path="/:slug/meus-horarios" element={<MinePage />} />
       <Route path="/:slug/painel" element={<PanelPage />} />
       <Route path="*" element={<FullPageMessage title="Página não encontrada"><Link className="underline" to="/">Voltar ao início</Link></FullPageMessage>} />

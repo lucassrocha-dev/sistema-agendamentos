@@ -4,10 +4,12 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import * as Tabs from '@radix-ui/react-tabs';
 import * as Switch from '@radix-ui/react-switch';
-import { addDays, contrastRatio, dayInTz, formatPrice, hhmmToMinutes, zonedTimeToUtc, DEFAULT_THEME,
-  type ThemeDto, type TenantPublicDto } from '@agenda/shared';
+import { addDays, contrastRatio, dayInTz, formatPrice, hhmmToMinutes, normalizePhone, zonedTimeToUtc, DEFAULT_THEME, PHONE_ERRORS,
+  type SlotDto, type ThemeDto, type TenantPublicDto } from '@agenda/shared';
 import { api, ApiError, tenantPath } from './api.ts';
-import { BrandHeader, Button, Confirm, Field, FullPageMessage, Notice, PhoneLogin, Shell, Spinner, cx, inputCls, useTenant } from './ui.tsx';
+import { BrandHeader, Button, Confirm, Field, FullPageMessage, Notice, PhoneLogin, Shell, Spinner, cx, formatTyping, inputCls, useTenant } from './ui.tsx';
+import { TimePicker } from './booking.tsx';
+import { shrinkImage } from './images.ts';
 import { resolveTheme, themeStyle } from './theme.ts';
 
 interface StaffMe { id: string; name: string; role: 'owner' | 'staff' }
@@ -175,7 +177,7 @@ function EnrollStep({ slug, onDone }: { slug: string; onDone: () => void }) {
 // ---------------- Agenda ----------------
 interface AgendaItem {
   id: string; startsAt: string; endsAt: string; status: string; serviceName: string; professionalId: string; professionalName: string;
-  priceCents: number; customerName: string; customerPhone: string | null; cancelledBy: string | null;
+  priceCents: number; customerName: string; customerPhone: string | null; cancelledBy: string | null; bookedBy: 'customer' | 'staff';
 }
 const STATUS_LABEL: Record<string, string> = { booked: 'Marcado', cancelled: 'Cancelado', completed: 'Atendido', no_show: 'Faltou' };
 
@@ -186,6 +188,8 @@ function AgendaTab({ tenant, base }: { tenant: TenantPublicDto; base: string }) 
   const [pro, setPro] = useState<string>('all');
   const [error, setError] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -212,7 +216,13 @@ function AgendaTab({ tenant, base }: { tenant: TenantPublicDto; base: string }) 
         <Button variant="soft" aria-label="Próximo dia" onClick={() => setDay(addDays(day, 1))}>›</Button>
         <Button variant="ghost" onClick={() => setDay(dayInTz(new Date(), tz))}>Hoje</Button>
         <input type="date" aria-label="Ir para a data" className={inputCls.replace('w-full', 'w-auto')} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+        {!adding && <Button className="sm:ml-auto" onClick={() => { setInfo(null); setAdding(true); }}>Marcar horário</Button>}
       </div>
+      {adding && (
+        <ManualBooking tenant={tenant} base={base} onCancel={() => setAdding(false)}
+          onDone={(r) => { setAdding(false); setInfo(r.message); setDay(dayInTz(new Date(r.startsAt), tz)); void load(); }} />
+      )}
+      {info && <Notice>{info}</Notice>}
       {tenant.professionals.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por profissional">
           {[['all', 'Todos'] as const, ...tenant.professionals.map((p) => [p.id, p.name] as const)].map(([id, name]) => (
@@ -231,7 +241,8 @@ function AgendaTab({ tenant, base }: { tenant: TenantPublicDto; base: string }) 
                 <span className="font-extrabold text-xl tabular-nums w-24 leading-tight">{time(a.startsAt)}<span className="block text-muted font-normal text-sm">até {time(a.endsAt)}</span></span>
                 <span className="flex-1 min-w-[12rem]">
                   <span className="block font-bold">{a.customerName}{a.customerPhone && <a className="ml-2 font-normal text-muted underline" href={`tel:${a.customerPhone.replace(/\D/g, '')}`}>{a.customerPhone}</a>}</span>
-                  <span className="block text-muted text-sm">{a.serviceName} com {a.professionalName}, {formatPrice(a.priceCents)}</span>
+                  <span className="block text-muted text-sm">{a.serviceName} com {a.professionalName}, {formatPrice(a.priceCents)}
+                    {a.bookedBy === 'staff' && <span className="ml-2 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-ink">marcado pelo painel</span>}</span>
                 </span>
                 {a.status === 'booked' ? (
                   <span className="flex gap-1">
@@ -249,6 +260,86 @@ function AgendaTab({ tenant, base }: { tenant: TenantPublicDto; base: string }) 
         body="O horário fica livre. Avise o cliente pelo telefone dele." action="Cancelar atendimento"
         onConfirm={() => { const id = cancelId!; setCancelId(null); void setStatus(id, 'cancelled'); }} />
     </div>
+  );
+}
+
+// Marcar horário pelo painel (cliente no balcão ou por telefone). Mesmas regras do app, sem a antecedência mínima.
+function ManualBooking({ tenant, base, onCancel, onDone }: {
+  tenant: TenantPublicDto; base: string; onCancel: () => void; onDone: (r: { startsAt: string; message: string }) => void;
+}) {
+  const services = tenant.services.filter((s) => s.professionalIds.length > 0);
+  const [serviceId, setServiceId] = useState(services[0]?.id ?? '');
+  const [proId, setProId] = useState<string | null>(null);
+  const [slot, setSlot] = useState<SlotDto | null>(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const service = services.find((s) => s.id === serviceId);
+  const pros = service ? tenant.professionals.filter((p) => service.professionalIds.includes(p.id)) : [];
+  const fmt = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: tenant.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+
+  async function save() {
+    setError(null);
+    if (!slot) { setError('Escolha um horário.'); return; }
+    if (!name.trim()) { setError('Informe o nome do cliente.'); return; }
+    const p = normalizePhone(phone);
+    if (!p.ok) { setError(PHONE_ERRORS[p.reason]); return; }
+    setBusy(true);
+    try {
+      const r = await api<{ startsAt: string; professionalName: string }>('POST', `${base}/appointments`,
+        { serviceId, professionalId: proId, startsAt: slot.startsAt, customerName: name.trim(), customerPhone: p.e164 });
+      onDone({ startsAt: r.startsAt, message: `Marcado: ${name.trim()}, ${service?.name} com ${r.professionalName}, ${fmt(r.startsAt)}.` });
+    } catch (e) { setError(errText(e)); setSlot(null); } finally { setBusy(false); }
+  }
+
+  if (services.length === 0) return <Notice>Cadastre um serviço e quem o faz (em Serviços e Profissionais) para marcar horários.</Notice>;
+  return (
+    <section aria-labelledby="h-manual" className="rounded-ui border border-line bg-surface p-4 sm:p-5 flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 id="h-manual" className="text-lg font-bold">Marcar horário para um cliente</h3>
+        <Button variant="ghost" onClick={onCancel}>Fechar</Button>
+      </div>
+      <div className="flex flex-col gap-2">
+        <span className="font-semibold">Serviço</span>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Serviço">
+          {services.map((s) => (
+            <button key={s.id} type="button" role="radio" aria-checked={serviceId === s.id} onClick={() => { setServiceId(s.id); setProId(null); setSlot(null); }}
+              className={cx('px-4 min-h-10 rounded-full border text-sm font-semibold', serviceId === s.id ? 'bg-brand text-on-brand border-brand' : 'border-line bg-surface')}>
+              {s.name}
+            </button>
+          ))}
+        </div>
+      </div>
+      {pros.length > 1 && (
+        <div className="flex flex-col gap-2">
+          <span className="font-semibold">Profissional</span>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Profissional">
+            {[[null, 'Tanto faz'] as const, ...pros.map((p) => [p.id, p.name] as const)].map(([id, n]) => (
+              <button key={id ?? 'any'} type="button" role="radio" aria-checked={proId === id} onClick={() => { setProId(id); setSlot(null); }}
+                className={cx('px-4 min-h-10 rounded-full border text-sm font-semibold', proId === id ? 'bg-brand text-on-brand border-brand' : 'border-line bg-surface')}>
+                {n}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {serviceId && (
+        <TimePicker tenant={tenant} serviceId={serviceId} professionalId={proId} selected={slot} onPick={setSlot} availabilityPath={`${base}/availability`} />
+      )}
+      <div className="grid sm:grid-cols-2 gap-3">
+        <Field id="mb-name" label="Nome do cliente">
+          <input id="mb-name" className={inputCls} maxLength={80} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field id="mb-phone" label="Celular do cliente" hint="Com este número ele vê e remarca o horário pelo app.">
+          <input id="mb-phone" className={inputCls} inputMode="tel" autoComplete="off" placeholder="(11) 98765-4321" value={phone} onChange={(e) => setPhone(formatTyping(e.target.value))} />
+        </Field>
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
+      <Button busy={busy} className="self-start" onClick={() => void save()}>
+        {slot ? `Marcar ${fmt(slot.startsAt)}` : 'Marcar horário'}
+      </Button>
+    </section>
   );
 }
 
@@ -502,6 +593,7 @@ function TimeOffTab({ tenant, base }: { tenant: TenantPublicDto; base: string })
 // ---------------- Aparência e regras ----------------
 interface Settings {
   slug: string; name: string; tagline: string; address: string; contactPhone: string; timezone: string; theme: ThemeDto; hasLogo: boolean;
+  about: string; hasBanner: boolean;
   slotStepMin: number; minNoticeMin: number; maxDaysAhead: number; cancelNoticeMin: number; maxActiveBookings: number;
 }
 const COLOR_FIELDS: [keyof ThemeDto, string][] = [['primary', 'Cor principal'], ['accent', 'Cor de destaque'], ['background', 'Fundo'], ['surface', 'Cartões'], ['text', 'Texto']];
@@ -528,17 +620,27 @@ function AppearanceTab({ tenant, base, onChange }: { tenant: TenantPublicDto; ba
     setBusy(true); setMsg(null);
     try {
       // Envia só os campos editáveis: a API recusa qualquer campo a mais.
-      const { name, tagline, address, contactPhone, timezone, slotStepMin, minNoticeMin, maxDaysAhead, cancelNoticeMin, maxActiveBookings } = s;
-      await api('PUT', `${base}/settings`, { name, tagline, address, contactPhone, timezone, theme, slotStepMin, minNoticeMin, maxDaysAhead, cancelNoticeMin, maxActiveBookings });
+      const { name, tagline, address, contactPhone, timezone, slotStepMin, minNoticeMin, maxDaysAhead, cancelNoticeMin, maxActiveBookings, about } = s;
+      await api('PUT', `${base}/settings`, { name, tagline, address, contactPhone, timezone, theme, slotStepMin, minNoticeMin, maxDaysAhead, cancelNoticeMin, maxActiveBookings, about });
       await onChange();
       setMsg({ tone: 'info', text: 'Salvo. Os clientes já veem o novo visual.' });
     } catch (e) { setMsg({ tone: 'error', text: errText(e) }); } finally { setBusy(false); }
   }
-  async function upload(file: File | undefined) {
+  // Fotos grandes são reduzidas no aparelho antes de enviar (a pessoa pode escolher a foto direto da galeria).
+  async function upload(kind: 'logo' | 'banner', file: File | undefined) {
     if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 256 * 1024) { setMsg({ tone: 'error', text: 'Envie PNG, JPG ou WebP de até 256 KB.' }); return; }
-    try { await api('PUT', `${base}/logo`, undefined, { data: file, type: file.type }); await onChange(); setS({ ...s!, hasLogo: true }); setMsg({ tone: 'info', text: 'Logo atualizada.' }); }
-    catch (e) { setMsg({ tone: 'error', text: errText(e) }); }
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') { setMsg({ tone: 'error', text: 'Escolha uma foto (PNG, JPG ou WebP).' }); return; }
+    setMsg({ tone: 'info', text: kind === 'banner' ? 'Enviando o banner…' : 'Enviando a logo…' });
+    try {
+      const blob = await shrinkImage(file, kind === 'banner' ? { maxWidth: 1920, maxBytes: 1500 * 1024 } : { maxWidth: 512, maxBytes: 250 * 1024 });
+      await api('PUT', `${base}/${kind}`, undefined, { data: blob, type: blob.type || file.type });
+      await onChange();
+      setS({ ...s!, ...(kind === 'banner' ? { hasBanner: true } : { hasLogo: true }) });
+      setMsg({ tone: 'info', text: kind === 'banner' ? 'Banner atualizado.' : 'Logo atualizada.' });
+    } catch (e) { setMsg({ tone: 'error', text: e instanceof ApiError ? e.message : (e as Error).message }); }
+  }
+  async function removeBanner() {
+    try { await api('DELETE', `${base}/banner`); await onChange(); setS({ ...s!, hasBanner: false }); } catch (e) { setMsg({ tone: 'error', text: errText(e) }); }
   }
   async function removeLogo() {
     try { await api('DELETE', `${base}/logo`); await onChange(); setS({ ...s!, hasLogo: false }); } catch (e) { setMsg({ tone: 'error', text: errText(e) }); }
@@ -557,11 +659,29 @@ function AppearanceTab({ tenant, base, onChange }: { tenant: TenantPublicDto; ba
           <div className="flex flex-wrap items-center gap-3">
             <label className="min-h-12 px-5 rounded-ui bg-brand-soft font-semibold grid place-items-center cursor-pointer">
               {s.hasLogo ? 'Trocar logo' : 'Enviar logo'}
-              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => void upload(e.target.files?.[0])} />
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void upload('logo', e.target.files?.[0]); e.target.value = ''; }} />
             </label>
             {s.hasLogo && <Button type="button" variant="ghost" onClick={() => void removeLogo()}>Remover logo</Button>}
-            <span className="text-sm text-muted">PNG, JPG ou WebP, até 256 KB.</span>
+            <span className="text-sm text-muted">PNG, JPG ou WebP. Fotos grandes são reduzidas automaticamente.</span>
           </div>
+        </section>
+        <section className="flex flex-col gap-3">
+          <h3 className="text-xl font-bold">Página inicial</h3>
+          <p className="text-muted -mt-1">É a primeira tela do seu link: banner, quem vocês são, serviços e endereço.
+            {' '}<a className="underline underline-offset-4 font-semibold text-ink" href={`/${s.slug}`} target="_blank" rel="noopener">Ver a página</a></p>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="min-h-12 px-5 rounded-ui bg-brand-soft font-semibold grid place-items-center cursor-pointer">
+              {s.hasBanner ? 'Trocar banner' : 'Enviar banner'}
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void upload('banner', e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+            {s.hasBanner && <Button type="button" variant="ghost" onClick={() => void removeBanner()}>Remover banner</Button>}
+            <span className="text-sm text-muted">Foto do espaço, de preferência deitada (horizontal). Sem banner, o topo usa a cor principal.</span>
+          </div>
+          <Field id="st-about" label="Quem somos" hint="Conte sobre o lugar. Deixe uma linha em branco para começar outro parágrafo.">
+            <textarea id="st-about" rows={5} maxLength={1200} className={cx(inputCls, 'py-3 leading-relaxed')} value={s.about}
+              onChange={(e) => setS({ ...s, about: e.target.value.replace(/\r/g, '') })} />
+          </Field>
+          <span className="text-sm text-muted -mt-2 self-end">{s.about.length}/1200</span>
         </section>
         <section className="flex flex-col gap-3">
           <h3 className="text-xl font-bold">Visual</h3>

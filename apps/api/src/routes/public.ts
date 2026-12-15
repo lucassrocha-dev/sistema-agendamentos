@@ -12,8 +12,10 @@ export default async function publicRoutes(app: FastifyInstance) {
   app.get('/', async (req): Promise<TenantPublicDto> => {
     const t = req.tenant!;
     return withTenant(app.db, t.id, async (tx) => {
-      const tr = (await tx.execute<{ tagline: string; address: string; contact_phone: string; theme: Record<string, string>; logo_version: number; has_logo: boolean }>(sql`
-          SELECT tagline, address, contact_phone, theme, logo_version, logo IS NOT NULL AS has_logo FROM tenants WHERE id = ${t.id}`)).rows[0]!;
+      const tr = (await tx.execute<{ tagline: string; address: string; contact_phone: string; theme: Record<string, string>; logo_version: number; has_logo: boolean;
+          about: string; banner_version: number; has_banner: boolean }>(sql`
+          SELECT tagline, address, contact_phone, theme, logo_version, logo IS NOT NULL AS has_logo, about, banner_version, banner IS NOT NULL AS has_banner
+          FROM tenants WHERE id = ${t.id}`)).rows[0]!;
       const services = (await tx.execute<{ id: string; name: string; description: string; duration_min: number; price_cents: number; pros: string[] | null }>(sql`
           SELECT s.id, s.name, s.description, s.duration_min, s.price_cents,
                  array_agg(p.id ORDER BY p.sort, p.name) FILTER (WHERE p.id IS NOT NULL) AS pros
@@ -30,6 +32,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       return {
         slug: t.slug, name: t.name, tagline: tr.tagline, address: tr.address, contactPhone: tr.contact_phone, timezone: t.timezone,
         theme: tr.theme, logoUrl: tr.has_logo ? `/api/v1/t/${t.slug}/logo?v=${tr.logo_version}` : null,
+        bannerUrl: tr.has_banner ? `/api/v1/t/${t.slug}/banner?v=${tr.banner_version}` : null, about: tr.about,
         rules: { minNoticeMin: t.minNoticeMin, maxDaysAhead: t.maxDaysAhead, cancelNoticeMin: t.cancelNoticeMin, slotStepMin: t.slotStepMin },
         services: services.map((s) => ({ id: s.id, name: s.name, description: s.description, durationMin: s.duration_min, priceCents: s.price_cents, professionalIds: s.pros ?? [] }))
           .filter((s) => s.professionalIds.length > 0),
@@ -60,6 +63,16 @@ export default async function publicRoutes(app: FastifyInstance) {
     if (from > addDays(today, t.maxDaysAhead)) return { timezone: t.timezone, days: {} };
     const r = await withTenant(app.db, t.id, (tx) => availability(tx, t, { serviceId: q.serviceId, professionalId: q.professionalId ?? null, fromDay: from, days: q.days }));
     return { timezone: t.timezone, days: r.days };
+  });
+
+  // Banner (fundo do topo da página): mesmas regras do logo — tipo conferido no envio, servido isolado (sandbox).
+  app.get('/banner', async (req, reply) => {
+    const t = req.tenant!;
+    const r = (await withTenant(app.db, t.id, (tx) => tx.execute<{ banner: Buffer | null; banner_mime: string | null }>(sql`
+        SELECT banner, banner_mime FROM tenants WHERE id = ${t.id}`))).rows[0];
+    if (!r?.banner || !r.banner_mime) throw new HttpError(404, 'not_found', 'Não encontrado');
+    return reply.type(r.banner_mime).header('Cache-Control', 'public, max-age=86400')
+      .header('Content-Security-Policy', "default-src 'none'; sandbox").send(r.banner);
   });
 
   app.get('/logo', async (req, reply) => {

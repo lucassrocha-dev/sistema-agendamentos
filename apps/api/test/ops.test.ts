@@ -60,12 +60,16 @@ describe('saúde e métricas', () => {
   });
 });
 
+// Versões existentes, lidas da pasta (o teste continua válido quando entra uma migration nova).
+const MIGRATIONS = fs.readdirSync(path.resolve(import.meta.dirname, '../migrations'))
+  .filter((f) => f.endsWith('.up.sql')).map((f) => f.replace(/\.up\.sql$/, '')).sort();
+
 describe('migrations', () => {
   it('status, rollback com proteção (exige confirmação com dados) e reaplicação', async () => {
     const { cookie } = await loginCustomer(ctx, 'ops-co');
     const slot = await freeSlot(ctx, 'ops-co', T.serviceId);
     expect((await call(ctx, 'POST', '/api/v1/t/ops-co/appointments', { cookie, body: { serviceId: T.serviceId, startsAt: slot.startsAt } })).statusCode).toBe(201);
-    expect(await migrationStatus(OWNER_URL)).toEqual([{ version: '001_init', applied: true, changed: false }]);
+    expect(await migrationStatus(OWNER_URL)).toEqual(MIGRATIONS.map((version) => ({ version, applied: true, changed: false })));
     await expect(migrateDown(OWNER_URL)).rejects.toThrow(/backup/);
     expect(await migrateUp(OWNER_URL)).toEqual([]); // idempotente
   });
@@ -90,7 +94,7 @@ describe('backup cifrado e restauração', () => {
     const counts = (await owner((c) => c.query('SELECT (SELECT count(*) FROM tenants)::int AS t, (SELECT count(*) FROM appointments)::int AS a, (SELECT count(*) FROM audit_log)::int AS l'))).rows[0];
     const r = await runRestore(e, b.file);
     expect(r.database).toBe('agendamentos_restore');
-    expect(r.counts).toMatchObject({ tenants: counts.t, appointments: counts.a, audit_log: counts.l, schema_migrations: 1 });
+    expect(r.counts).toMatchObject({ tenants: counts.t, appointments: counts.a, audit_log: counts.l, schema_migrations: MIGRATIONS.length });
   }, 120_000);
   it('backup adulterado ou chave errada → recusado antes de tocar no banco', async () => {
     const e = env();
