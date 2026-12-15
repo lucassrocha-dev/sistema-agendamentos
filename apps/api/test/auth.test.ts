@@ -232,8 +232,8 @@ describe('equipe: código + aplicativo autenticador (TOTP)', () => {
     const me = await call(ctx, 'GET', url('/admin/me'), { cookie: s.cookie });
     expect(me.statusCode).toBe(200);
     expect(me.json().role).toBe('owner');
-    (globalThis as Record<string, unknown>).ownerSecret = s.secret;
-    (globalThis as Record<string, unknown>).ownerCodes = s.recoveryCodes;
+    (globalThis as unknown as Record<string, unknown>).ownerSecret = s.secret;
+    (globalThis as unknown as Record<string, unknown>).ownerCodes = s.recoveryCodes;
   });
 
   it('só com o código do WhatsApp (sem TOTP) o painel fica fechado', async () => {
@@ -248,13 +248,13 @@ describe('equipe: código + aplicativo autenticador (TOTP)', () => {
     expect(r.json().error).toBe('mfa_required');
     // TOTP errado 5x → bloqueio por 15 min
     for (let i = 0; i < 5; i++) expect((await call(ctx, 'POST', url('/auth/totp'), { cookie: pre, ip, body: { code: '000000' } })).statusCode).toBe(400);
-    const locked = await call(ctx, 'POST', url('/auth/totp'), { cookie: pre, ip, body: { code: totpNow((globalThis as Record<string, string>).ownerSecret!, Date.now() + 30_000) } });
+    const locked = await call(ctx, 'POST', url('/auth/totp'), { cookie: pre, ip, body: { code: totpNow((globalThis as unknown as Record<string, string>).ownerSecret!, Date.now() + 30_000) } });
     expect(locked.statusCode).toBe(429);
     await owner((c) => c.query("DELETE FROM rate_events WHERE kind = 'totp_fail'"));
   });
 
   it('código de recuperação funciona uma única vez', async () => {
-    const codes = (globalThis as Record<string, string[]>).ownerCodes!;
+    const codes = (globalThis as unknown as Record<string, string[]>).ownerCodes!;
     const once = async () => {
       const ip = randomIp();
       await ageChallenges();
@@ -269,7 +269,7 @@ describe('equipe: código + aplicativo autenticador (TOTP)', () => {
   });
 
   it('o mesmo código TOTP não serve duas vezes (replay)', async () => {
-    const secret = (globalThis as Record<string, string>).ownerSecret!;
+    const secret = (globalThis as unknown as Record<string, string>).ownerSecret!;
     const code = totpNow(secret, Date.now() + 30_000);
     const pres: string[] = [];
     for (let i = 0; i < 2; i++) {
@@ -284,7 +284,7 @@ describe('equipe: código + aplicativo autenticador (TOTP)', () => {
 
   it('convite expirado não entra', async () => {
     const phone = randomPhone();
-    const s = await loginStaff(ctx, 'auth-co', T.ownerPhone, { secret: (globalThis as Record<string, string>).ownerSecret! }).catch(() => null);
+    const s = await loginStaff(ctx, 'auth-co', T.ownerPhone, { secret: (globalThis as unknown as Record<string, string>).ownerSecret! }).catch(() => null);
     if (!s) return; // passo de TOTP já usado nesta janela; coberto pelos demais testes
     expect((await call(ctx, 'POST', url('/admin/staff'), { cookie: s.cookie, body: { name: 'Func', phone, role: 'staff' } })).statusCode).toBe(201);
     await owner((c) => c.query("UPDATE staff SET invite_expires_at = now() - interval '1 minute' WHERE role = 'staff'"));

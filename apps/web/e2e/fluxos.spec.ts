@@ -1,0 +1,136 @@
+// Fluxos de ponta a ponta no navegador real, em tela de celular (Pixel 7) e de computador.
+// Banco de teste recriado pelo e2e-server; WhatsApp simulado (o código aparece na tela, nada é enviado).
+import { expect, test, type Page } from '@playwright/test';
+import * as OTPAuth from 'otpauth';
+
+// Cada projeto agenda numa empresa e entra no painel da outra (o dono cadastra o autenticador uma única vez).
+const PLAN = {
+  celular: { book: 'studio-aurora', service: /Corte feminino/, panel: 'barbearia-norte', owner: '21990000002', other: 'barbearia-norte' },
+  desktop: { book: 'barbearia-norte', service: /^Barba/, panel: 'studio-aurora', owner: '11990000001', other: 'studio-aurora' },
+} as const;
+const plan = (name: string) => PLAN[name as keyof typeof PLAN];
+
+const randomPhone = () => `11 9${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+
+async function noHorizontalScroll(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow, 'a página não pode rolar para o lado').toBeLessThanOrEqual(1);
+}
+
+async function loginWithCode(page: Page, phone: string) {
+  await page.getByLabel('Seu celular com DDD').fill(phone);
+  await page.getByRole('button', { name: 'Receber código no WhatsApp' }).click();
+  await expect(page.getByTestId('dev-code')).toHaveText(/^\d{6}$/);
+  await expect(page.getByText('Modo de teste: nenhuma mensagem foi enviada.')).toBeVisible();
+  await page.getByLabel('Código', { exact: true }).fill((await page.getByTestId('dev-code').textContent())!);
+}
+
+// Qualquer erro de JavaScript na página reprova o teste: tela quebrada nunca passa despercebida.
+const pageErrors: string[] = [];
+test.beforeEach(({ page }) => { pageErrors.length = 0; page.on('pageerror', (e) => pageErrors.push(e.message)); });
+test.afterEach(() => { expect(pageErrors, 'erros de JavaScript na página').toEqual([]); });
+
+test('cliente agenda, remarca e cancela sem senha', async ({ page }, info) => {
+  const p = plan(info.project.name);
+  await page.goto(`/${p.book}`);
+  await expect(page.getByRole('heading', { name: 'O que você quer agendar?' })).toBeVisible();
+  await noHorizontalScroll(page);
+
+  await page.getByRole('button', { name: p.service }).click();
+  await expect(page.getByRole('heading', { name: 'Com quem?' })).toBeVisible();
+  await page.getByRole('button', { name: /Tanto faz/ }).click();
+
+  const times = page.getByRole('radiogroup', { name: 'Horário' }).getByRole('radio');
+  await expect(times.first()).toBeVisible();
+  await times.first().click();
+  await expect(times.first()).toHaveAttribute('aria-checked', 'true');
+  await noHorizontalScroll(page);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+
+  await loginWithCode(page, randomPhone());
+
+  await expect(page.getByRole('heading', { name: 'Como podemos te chamar?' })).toBeVisible();
+  await page.getByLabel('Seu nome').fill('Cliente de Teste');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Para agendar, precisamos da sua concordância.')).toBeVisible();
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Continuar' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Confira e confirme' })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmar agendamento' }).click();
+  await expect(page.getByRole('heading', { name: 'Agendado!' })).toBeVisible();
+  await expect(page.getByTestId('ticket')).toBeVisible();
+  await noHorizontalScroll(page);
+
+  await page.getByRole('link', { name: 'Ver meus horários' }).click();
+  await expect(page.getByTestId('upcoming')).toHaveCount(1);
+  const before = await page.getByTestId('upcoming').innerText();
+
+  // Remarcar
+  await page.getByRole('button', { name: 'Remarcar' }).click();
+  const newTimes = page.getByRole('radiogroup', { name: 'Horário' }).getByRole('radio');
+  await expect(newTimes.first()).toBeVisible();
+  await newTimes.first().click();
+  await page.getByRole('button', { name: 'Confirmar troca' }).click();
+  await expect(page.getByText('Horário alterado.')).toBeVisible();
+  await expect(page.getByTestId('upcoming')).toHaveCount(1);
+  expect(await page.getByTestId('upcoming').innerText()).not.toBe(before);
+
+  // Cancelar (com confirmação)
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancelar horário' }).click();
+  await expect(page.getByText('Agendamento cancelado.')).toBeVisible();
+  await expect(page.getByText('Você não tem horários marcados.')).toBeVisible();
+
+  // Isolamento: a sessão desta empresa não abre "Meus horários" da outra.
+  await page.goto(`/${p.other}/meus-horarios`);
+  await expect(page.getByLabel('Seu celular com DDD')).toBeVisible();
+});
+
+test('dono entra no painel com código + autenticador e personaliza', async ({ page }, info) => {
+  const p = plan(info.project.name);
+  await page.goto(`/${p.panel}/painel`);
+  await loginWithCode(page, p.owner);
+
+  // Primeiro acesso: cadastrar o aplicativo autenticador.
+  await expect(page.getByRole('heading', { name: 'Ative o aplicativo autenticador' })).toBeVisible();
+  const secret = (await page.getByTestId('totp-secret').textContent())!.trim();
+  const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' });
+  await page.getByLabel('Código do aplicativo').fill(totp.generate());
+  await expect(page.getByTestId('recovery-codes').getByRole('listitem')).toHaveCount(8);
+  await page.getByRole('button', { name: 'Já guardei, abrir o painel' }).click();
+
+  for (const tab of ['Agenda', 'Serviços', 'Profissionais', 'Folgas', 'Aparência', 'Equipe', 'Segurança']) {
+    await expect(page.getByRole('tab', { name: tab })).toBeVisible();
+  }
+
+  // Personalização: novo serviço aparece para o cliente.
+  await page.getByRole('tab', { name: 'Serviços' }).click();
+  await page.getByRole('button', { name: 'Novo serviço' }).click();
+  await page.getByLabel('Nome', { exact: true }).fill('Hidratação express');
+  await page.getByLabel('Duração (min)').fill('20');
+  await page.getByLabel('Preço (R$)').fill('35,00');
+  await page.getByRole('button', { name: 'Salvar' }).click();
+  await expect(page.getByText('Hidratação express')).toBeVisible();
+  await expect(page.getByText('Ninguém faz este serviço ainda', { exact: false })).toBeVisible();
+
+  // Sem profissional o serviço não aparece ao cliente; o dono escolhe quem faz.
+  await page.getByRole('tab', { name: 'Profissionais' }).click();
+  await page.getByRole('button', { name: 'Editar' }).first().click();
+  await page.getByRole('button', { name: 'Hidratação express' }).click();
+  await expect(page.getByRole('button', { name: 'Hidratação express' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Salvar' }).click();
+  await expect(page.getByRole('button', { name: 'Novo profissional' })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Aparência' }).click();
+  await page.getByLabel('Frase de apresentação').fill('Agora com hora marcada pelo celular');
+  await page.getByRole('button', { name: 'Salvar alterações' }).click();
+  await expect(page.getByText('Salvo. Os clientes já veem o novo visual.')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Segurança' }).click();
+  await expect(page.getByText('O registro está íntegro')).toBeVisible();
+
+  await page.goto(`/${p.panel}`);
+  await expect(page.getByText('Agora com hora marcada pelo celular')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Hidratação express/ })).toBeVisible();
+});
