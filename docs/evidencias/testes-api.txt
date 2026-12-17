@@ -1,9 +1,13 @@
 
+> @agenda/api@0.1.0 test
+> vitest run
+
+
  RUN  v5.1.2 E:/PROJETOS/sistema-agendamentos/apps/api
 
 
  Test Files  8 passed (8)
       Tests  126 passed (126)
-   Start at  14:02:50
-   Duration  20.37s (tests 87%, import 13%)
+   Start at  14:05:29
+   Duration  20.54s (tests 84%, import 15%, transform 1%)
 

@@ -9,11 +9,11 @@
 
 Running 6 tests using 1 worker
 
-  ok 1 [celular] › e2e\fluxos.spec.ts:33:1 › cliente agenda, remarca e cancela sem senha (5.6s)
-  ok 2 [celular] › e2e\fluxos.spec.ts:100:1 › dono entra no painel com código + autenticador e personaliza (3.3s)
-  ok 3 [celular] › e2e\fluxos.spec.ts:160:1 › apresentação animada e bolha em todo toque (e nada se mexe com "menos movimento") (2.0s)
-  ok 4 [desktop] › e2e\fluxos.spec.ts:33:1 › cliente agenda, remarca e cancela sem senha (7.6s)
-  ok 5 [desktop] › e2e\fluxos.spec.ts:100:1 › dono entra no painel com código + autenticador e personaliza (3.3s)
-  ok 6 [desktop] › e2e\fluxos.spec.ts:160:1 › apresentação animada e bolha em todo toque (e nada se mexe com "menos movimento") (1.9s)
+  ok 1 [celular] › e2e\fluxos.spec.ts:33:1 › cliente agenda, remarca e cancela sem senha (6.6s)
+  ok 2 [celular] › e2e\fluxos.spec.ts:100:1 › dono entra no painel com código + autenticador e personaliza (3.0s)
+  ok 3 [celular] › e2e\fluxos.spec.ts:160:1 › apresentação animada e bolha em todo toque (e nada se mexe com "menos movimento") (2.3s)
+  ok 4 [desktop] › e2e\fluxos.spec.ts:33:1 › cliente agenda, remarca e cancela sem senha (7.9s)
+  ok 5 [desktop] › e2e\fluxos.spec.ts:100:1 › dono entra no painel com código + autenticador e personaliza (3.5s)
+  ok 6 [desktop] › e2e\fluxos.spec.ts:160:1 › apresentação animada e bolha em todo toque (e nada se mexe com "menos movimento") (2.0s)
 
-  6 passed (27.4s)
+  6 passed (30.3s)

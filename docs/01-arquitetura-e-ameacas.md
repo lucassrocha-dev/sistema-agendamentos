@@ -1,6 +1,7 @@
-# Fase Zero: reconhecimento, arquitetura e modelo de ameaças
+# Arquitetura e modelo de ameaças
 
-Projeto novo (sem código legado). Esta fase registra **o que foi construído, por onde os dados passam e o que pode dar errado**, antes do relatório de fases (`docs/02-relatorio-de-fases.md`).
+O que foi construído, por onde os dados passam e o que pode dar errado. O estado de cada controle e os achados
+da revisão estão no [relatório de fases](02-relatorio-de-fases.md).
 
 ## 1. Arquitetura
 
@@ -9,7 +10,7 @@ Projeto novo (sem código legado). Esta fase registra **o que foi construído, p
 | Interface (navegador e futuro app) | React 19 + Vite 8, PWA, Tailwind 4, Radix | `apps/web` |
 | API | Node.js 26 + Fastify 5, TypeScript | `apps/api` |
 | Regras comuns (telefone, fuso, tipos, contraste de cores) | TypeScript puro | `packages/shared` |
-| Banco | PostgreSQL 17.12 em `E:\PostgreSQL` (só 127.0.0.1) | serviço `postgresql-17` |
+| Banco | PostgreSQL 17 (só 127.0.0.1 no ambiente local) | `apps/api/migrations` |
 | Acesso ao banco | Drizzle ORM (SQL parametrizado) + migrations SQL versionadas | `apps/api/migrations` |
 | Código de acesso | Provedor de WhatsApp: **simulado** (dev/testes) ou Meta Cloud API (desligado) | `apps/api/src/whatsapp.ts` |
 
@@ -27,16 +28,16 @@ flowchart LR
   subgraph Cliente["Celular / navegador"]
     W[Web app React PWA]
   end
-  subgraph Servidor["Computador do Lucas (local)"]
+  subgraph Servidor["Servidor"]
     A[API Fastify\nheaders, CSRF, rate limit,\nsessões, auditoria]
-    S[(PostgreSQL 17\nE:\\PostgreSQL\\data\nRLS + EXCLUDE)]
+    S[(PostgreSQL 17\nRLS + EXCLUDE)]
     B[[Backups cifrados\nAES-256-GCM]]
     F[[Âncora da auditoria]]
   end
-  M[(WhatsApp Cloud API\nMeta — DESLIGADO)]
+  M[(WhatsApp Cloud API\nMeta, desligado por padrão)]
   W -- HTTPS em produção / HTTP local\ncookie HttpOnly + cabeçalho anti-CSRF --> A
   A -- usuário agenda_app, sem BYPASSRLS --> S
-  A -. só com autorização do Lucas .-> M
+  A -. só com WHATSAPP_PROVIDER=meta .-> M
   A --> F
   S -- pg_dump --> B
 ```
@@ -86,15 +87,15 @@ Prefixo das rotas por empresa: `/api/v1/t/:slug`. Toda requisição que altera a
 | `GET /health/live`, `/health/ready` | público | global |
 | `GET /metrics` | token Bearer (senão 404) | global |
 | `POST /api/v1/pow` | público | 30/min por IP |
-| `GET /` (vitrine), `GET /availability`, `GET /logo` | público | 120/min (disponibilidade) |
+| `GET /` (vitrine), `GET /availability`, `GET /logo`, `GET /banner` | público | 120/min (disponibilidade) |
 | `POST /auth/code` | público + prova de trabalho | 5/min por IP + limites de negócio |
 | `POST /auth/verify` | público | 10/min por IP; 5 tentativas por código |
 | `POST /auth/totp`, `/auth/totp/enroll/start`, `/enroll/confirm` | equipe com sessão pré-MFA | 10/min; bloqueio após 5 erros em 15 min |
 | `POST /auth/logout` | sessão | global |
 | `GET/PUT/DELETE /me`, `GET /me/export` | cliente | global |
 | `POST /appointments`, `/appointments/:id/cancel`, `/reschedule` | cliente | global + máx. de horários futuros |
-| `GET /admin/me`, `/agenda`, `/today`, `/time-off`; `POST /admin/appointments/:id/status` | equipe (MFA) | global |
-| `GET /admin/catalog`, `POST/PUT /services`, `/professionals`, `PUT /professionals/:id/hours`, `POST/DELETE /time-off`, `GET/PUT /settings`, `PUT/DELETE /logo`, `GET/POST /staff`, `POST /staff/:id/disable`, `/reset-mfa`, `GET /audit` | dono (MFA) | global; logo até 256 KB |
+| `GET /admin/me`, `/agenda`, `/today`, `/time-off`, `/availability`; `POST /admin/appointments` (marcar para um cliente), `/admin/appointments/:id/status` | equipe (MFA) | global |
+| `GET /admin/catalog`, `POST/PUT /services`, `/professionals`, `PUT /professionals/:id/hours`, `POST/DELETE /time-off`, `GET/PUT /settings`, `PUT/DELETE /logo`, `PUT/DELETE /banner`, `GET/POST /staff`, `POST /staff/:id/disable`, `/reset-mfa`, `GET /audit` | dono (MFA) | global; logo até 256 KB, banner até 1,5 MB |
 
 ## 4. Inventário de dependências (versões fixas, sem `^`)
 
@@ -147,6 +148,7 @@ Probabilidade e impacto de 1 (baixo) a 5 (alto). Prioridade = P × I residual.
 | HTTPS ausente em produção | 3 | 5 | ainda não implantado → 3×5 = 15 | **Bloqueia produção** |
 | Provedor real de WhatsApp não testado de ponta a ponta | 3 | 3 | 3×3 = 9 | Antes de ligar |
 
-## 7. Relatório inicial de vulnerabilidades
+## 7. Vulnerabilidades encontradas
 
-Projeto novo: não havia código anterior. As falhas encontradas **durante** a construção, e as da revisão adversarial, estão no relatório de fases, com o teste que reproduz cada uma.
+As falhas encontradas durante a construção e na revisão adversarial estão no relatório de fases, cada uma com o teste
+que a reproduz.

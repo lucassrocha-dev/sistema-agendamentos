@@ -1,5 +1,6 @@
 ﻿# Instala o PostgreSQL 17 (instalador oficial EDB via winget, com verificação de hash pelo winget)
-# com binários e dados no disco E: e o servidor escutando SOMENTE em 127.0.0.1.
+# com o servidor escutando SOMENTE em 127.0.0.1. Pasta de instalação e de dados configuráveis
+# (ex.: -Prefix D:\PostgreSQL\17 -DataDir D:\PostgreSQL\data para usar outro disco).
 # Precisa rodar como Administrador (o instalador cria o serviço do Windows "postgresql-17").
 #
 # Uso (PowerShell como Administrador):
@@ -8,8 +9,8 @@
 # O arquivo de senha (ignorado pelo Git) contém a linha PGADMIN_PASSWORD=<senha aleatória>.
 param(
   [Parameter(Mandatory = $true)][string]$PasswordFile,
-  [string]$Prefix = 'E:\PostgreSQL\17',
-  [string]$DataDir = 'E:\PostgreSQL\data',
+  [string]$Prefix = "$env:ProgramFiles\PostgreSQL\17",
+  [string]$DataDir = "$env:ProgramFiles\PostgreSQL\17\data",
   [int]$Port = 5432,
   [string]$LogFile = ''
 )

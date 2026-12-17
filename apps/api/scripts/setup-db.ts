@@ -26,14 +26,21 @@ function parseEnv(file: string): Record<string, string> {
   return out;
 }
 
+function pick(env: NodeJS.ProcessEnv, keys: string[]): Record<string, string> {
+  return Object.fromEntries(keys.flatMap((k) => (env[k] ? [[k, env[k]!]] : [])));
+}
+
 const randPassword = () => crypto.randomBytes(24).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x');
 const randKey = () => crypto.randomBytes(32).toString('base64');
 
-const admin = parseEnv(adminFile);
+// Senha do superusuário: variável de ambiente (CI, Linux) ou .secrets/postgres-admin.env (Windows).
+const admin = { ...parseEnv(adminFile), ...pick(process.env, ['PGADMIN_USER', 'PGADMIN_PASSWORD']) };
 if (!admin.PGADMIN_PASSWORD) {
-  console.error(`Arquivo ${adminFile} sem PGADMIN_PASSWORD. Instale o PostgreSQL primeiro (scripts/windows/install-postgres.ps1).`);
+  console.error(`Defina PGADMIN_PASSWORD (variável de ambiente ou ${adminFile}).`);
   process.exit(1);
 }
+// Pasta do pg_dump/pg_restore; vazio = procurar no PATH.
+const pgBinDefault = process.env.PG_BIN ?? '';
 const host = process.env.PGHOST ?? '127.0.0.1';
 const port = Number(process.env.PGPORT ?? 5432);
 
@@ -96,7 +103,7 @@ async function main() {
     NODE_ENV: 'development', HOST: '127.0.0.1', PORT: '3300', PUBLIC_ORIGIN: 'http://localhost:5173',
     DATABASE_URL: url('agenda_app', appPw, 'agendamentos'),
     MIGRATION_DATABASE_URL: url('agenda_owner', ownerPw, 'agendamentos'),
-    PG_BIN: prevDev.PG_BIN ?? 'E:\\PostgreSQL\\17\\bin',
+    PG_BIN: prevDev.PG_BIN ?? pgBinDefault,
     ...keys(prevDev),
     AUDIT_ANCHOR_FILE: prevDev.AUDIT_ANCHOR_FILE ?? '../../.secrets/audit-anchor.json',
     BACKUP_DIR: prevDev.BACKUP_DIR ?? '../../backups',
@@ -106,7 +113,7 @@ async function main() {
     NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '0', PUBLIC_ORIGIN: 'http://localhost:5173',
     DATABASE_URL: url('agenda_app', appPw, 'agendamentos_test'),
     MIGRATION_DATABASE_URL: url('agenda_owner', ownerPw, 'agendamentos_test'),
-    PG_BIN: prevTest.PG_BIN ?? 'E:\\PostgreSQL\\17\\bin',
+    PG_BIN: prevTest.PG_BIN ?? pgBinDefault,
     ...keys(prevTest),
     AUDIT_ANCHOR_FILE: '',
     BACKUP_DIR: prevTest.BACKUP_DIR ?? '../../backups/test',

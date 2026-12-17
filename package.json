@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "description": "Sistema de agendamentos white-label: o cliente agenda em poucos toques e entra pelo celular com um código enviado por WhatsApp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lucassrocha-dev/sistema-agendamentos.git"
+  },
+  "homepage": "https://github.com/lucassrocha-dev/sistema-agendamentos#readme",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -31,7 +36,7 @@
     "sbom": "npm sbom --sbom-format cyclonedx --omit=dev"
   },
   "author": "Lucas Rocha (https://github.com/lucassrocha-dev)",
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "devDependencies": {
     "@types/node": "26.6.12",
     "typescript": "7.0.2",

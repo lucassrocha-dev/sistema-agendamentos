@@ -1,7 +1,7 @@
 # Relatório de fases e de segurança — Sistema de Agendamentos v1
 
-Data: 15/12/2026. Escopo: o código deste repositório (API, interface web/PWA, banco PostgreSQL local em E:).
-Ambiente dos testes: Windows 11, PostgreSQL 17.12 local (só 127.0.0.1), Node 26, provedor de WhatsApp **simulado**.
+Data: 17/12/2026. Escopo: o código deste repositório (API, interface web/PWA, banco PostgreSQL).
+Ambiente dos testes: Windows 11, PostgreSQL 17 local (só 127.0.0.1), Node 26, provedor de WhatsApp **simulado**.
 
 > Este relatório **não declara o sistema 100% seguro**. Segurança absoluta não pode ser comprovada.
 > Abaixo está exatamente o que foi testado, como, e o que ficou de fora.
@@ -22,7 +22,7 @@ Ambiente dos testes: Windows 11, PostgreSQL 17.12 local (só 127.0.0.1), Node 26
 - A revisão adversarial teve 2 rodadas:
   - nenhuma falha crítica (S0) ou muito alta (S1) foi encontrada;
   - a única falha alta (S2) foi corrigida, com risco residual documentado.
-- **Parecer: não está pronto para produção.** Faltam HTTPS, o envio real pelo WhatsApp (precisa da conta da Meta e da autorização do Lucas) e dois riscos S3 aceitos ou parciais (seção 5). Detalhes na seção 10.
+- **Parecer: não está pronto para produção.** Faltam HTTPS, o envio real pelo WhatsApp (precisa da conta comercial na Meta e de um modelo de mensagem aprovado) e dois riscos S3 aceitos ou parciais (seção 5). Detalhes na seção 10.
 
 ## 2. Como cada conclusão foi verificada
 
@@ -31,10 +31,10 @@ Ambiente dos testes: Windows 11, PostgreSQL 17.12 local (só 127.0.0.1), Node 26
 | Saída completa dos testes | `docs/evidencias/testes-*.txt` |
 | Checagem de tipos | `docs/evidencias/typecheck.txt` (saída 0) |
 | Análise de dependências | `docs/evidencias/npm-audit.txt`: 0 vulnerabilidades, produção e desenvolvimento |
-| Lista de componentes (SBOM CycloneDX) | `docs/evidencias/sbom-producao.cdx.json`: 138 componentes de produção |
-| Arquitetura, fluxo de dados, inventários, ameaças T1–T12, matriz de riscos | `docs/00-fase-zero.md` |
+| Lista de componentes (SBOM CycloneDX) | `docs/evidencias/sbom-producao.cdx.json`: 134 componentes de produção |
+| Arquitetura, fluxo de dados, inventários, ameaças T1–T12, matriz de riscos | [01-arquitetura-e-ameacas.md](01-arquitetura-e-ameacas.md) |
 | Testes que reproduzem cada falha da revisão | `apps/api/test/review.test.ts` (25 testes) e `apps/web/src/ui.test.tsx` (.ics) |
-| Banco no disco E: | serviço `postgresql-17` automático e rodando; dados em `E:\PostgreSQL\data` (versão 17); `listen_addresses = '127.0.0.1'` (conferido pela porta 5432 escutando só em 127.0.0.1) |
+| Banco local isolado da rede | `listen_addresses = '127.0.0.1'` e `pg_hba.conf` só com loopback e SCRAM (conferido pela porta 5432 escutando só em 127.0.0.1) |
 
 ## 3. Estado de cada fase
 
@@ -46,7 +46,7 @@ Legenda:
 
 | # | Fase | Estado | Evidência / motivo |
 |---|---|---|---|
-| 0 | Fase Zero (diagnóstico, arquitetura, ameaças, riscos) | VERDE | `docs/00-fase-zero.md`; cada ameaça aponta o teste que a cobre |
+| 0 | Fase Zero (diagnóstico, arquitetura, ameaças, riscos) | VERDE | [01-arquitetura-e-ameacas.md](01-arquitetura-e-ameacas.md); cada ameaça aponta o teste que a cobre |
 | 1 | HTTPS e transporte | **AMARELO** | Cabeçalhos testados em toda resposta (CSP com frame-ancestors, nosniff, X-Frame-Options, Referrer-Policy, COOP/CORP) — `ops.test.ts`. HSTS só é enviado com HTTPS ligado e **não tem teste** (CINZA dentro da fase). A configuração de produção recusa origem sem https (`unit.test.ts`). **HTTPS não foi configurado** (só localhost); depende do servidor de produção. |
 | 2 | Autenticação (sem senha) e MFA | VERDE | Sem senhas por decisão do projeto. Código de 6 dígitos, 5 min, 5 tentativas, uso único, só hash (`auth.test.ts`). TOTP obrigatório para a equipe, com anti-replay e códigos de recuperação de uso único. Corrida no bloqueio do TOTP corrigida (R6). |
 | 3 | Rate limit e anti-abuso | **AMARELO** | Limites por número, IP (IPv6 por /64 e por /48), empresa e global. Anti-robô ligado à rede de quem pediu e com dificuldade que sobe para quem pede muito. Limite de cancelamentos. Só Brasil por padrão (`auth.test.ts`, R1–R4, R2b, R13, R15–R18). Risco aceito S3: bloqueio direcionado (seção 5). |
@@ -60,9 +60,9 @@ Legenda:
 | 11 | Backups | VERDE (local) | Backup cifrado; restauração num banco separado com as mesmas contagens; adulteração e chave errada recusadas; retenção (`ops.test.ts`). Ainda não há agenda automática nem cópia fora da máquina. |
 | 12 | Criptografia | VERDE | AES-256-GCM com AAD, HMAC, TOTP (biblioteca `otpauth`); nada de algoritmo próprio (`unit.test.ts`). Telefone cifrado no banco (`booking.test.ts`). |
 | 13 | Dependências e SBOM | VERDE | `npm audit`: 0 vulnerabilidades. Versões fixas. Uma correção de `glob` na cadeia do service worker (override, com build e e2e de novo). SBOM gerado. |
-| 14 | PMP | **CINZA** | O significado de "PMP" não foi definido pelo Lucas. Pelas regras, não foi inventado. Aguarda definição. |
+| 14 | PMP | **CINZA** | Item da lista de fases ainda sem definição. Não foi avaliado (seção 8). |
 | 15 | Monitoramento | **AMARELO** | `/health/live`, `/health/ready` (consulta o banco) e métricas protegidas por token (`ops.test.ts`). Falta alerta externo e painel; depende da hospedagem. |
-| 16 | Recuperação de desastres | **AMARELO** | Restauração testada localmente (`ops.test.ts`); guia de restauração em `docs/05-como-abrir-e-testar.md`. Faltam RTO/RPO combinados e ensaio completo num servidor novo. |
+| 16 | Recuperação de desastres | **AMARELO** | Restauração testada localmente (`ops.test.ts`); guia de restauração em [03-como-abrir-e-testar.md](03-como-abrir-e-testar.md). Faltam RTO/RPO combinados e ensaio completo num servidor novo. |
 
 ### Camadas adicionais aplicáveis
 
@@ -83,12 +83,12 @@ Legenda:
 
 ## 4. Revisão adversarial e ciclo de contradição
 
-**Como foi feita (limite declarado):** o roteiro pede 50 agentes. Aqui foram usados:
-- 1 agente revisor independente, somente leitura, com escopo completo e a versão exata do código;
-- o ciclo de contradição, feito pela sessão principal: cada achado foi confirmado ou refutado lendo o código e escrevendo um teste;
-- uma 2ª rodada, em que o revisor recebeu as correções e tentou quebrá-las.
+**Como foi feita:**
+- um revisor independente, só com leitura, recebeu o código completo numa versão fixa e procurou falhas;
+- ciclo de contradição: cada achado foi confirmado ou refutado lendo o código e escrevendo um teste que tenta reproduzi-lo;
+- na 2ª rodada, o revisor recebeu as correções e tentou quebrá-las.
 
-É uma equipe reduzida. Ela **não** substitui os 50 papéis do roteiro; uma revisão maior continua recomendada.
+**Limite:** foi um único revisor. Uma revisão com mais pessoas e um pentest externo continuam recomendados.
 
 ### Rodada 1: 13 achados
 
@@ -130,7 +130,7 @@ Depois de cada rodada, a suíte inteira, o typecheck, o build e o e2e rodaram de
 
 ## 5. Vulnerabilidades e recomendações pendentes
 
-A pesquisa externa de comentários e relatos (seção 6 do roteiro) **não foi feita** nesta etapa. As recomendações abaixo vêm da revisão e da análise do código.
+As recomendações abaixo vêm da revisão e da análise do código. Não houve pesquisa de relatos externos sobre sistemas parecidos.
 
 | Sev. | Recomendação | Por que importa | Decisão |
 |---|---|---|---|
@@ -143,21 +143,21 @@ A pesquisa externa de comentários e relatos (seção 6 do roteiro) **não foi f
 | S5 | Apagar conta durante um agendamento em andamento | Corrida rara | v2 |
 | S5 | Horário de verão em casos extremos | O Brasil não usa horário de verão hoje; outros fusos podem usar | Já há teste básico com DST |
 
-## 6. Testes executados (15/12/2026)
+## 6. Testes executados (17/12/2026)
 
 | Conjunto | Resultado |
 |---|---|
 | `packages/shared` (Vitest) | 8/8 |
-| `apps/api` (Vitest, PostgreSQL real `agendamentos_test`) | 117/117 em 7 arquivos |
-| `apps/web` (Vitest + jsdom) | 6/6 |
-| Ponta a ponta (Playwright: celular e computador) | 4/4 |
+| `apps/api` (Vitest, PostgreSQL real `agendamentos_test`) | 126/126 em 8 arquivos |
+| `apps/web` (Vitest + jsdom) | 9/9 |
+| Ponta a ponta (Playwright: celular e computador) | 6/6 |
 | `npm run typecheck` | sem erros |
 | `npm audit` (produção e desenvolvimento) | 0 vulnerabilidades |
 
 **Não executados:**
 - teste de carga;
 - HTTPS real;
-- envio real pelo WhatsApp (proibido sem autorização);
+- envio real pelo WhatsApp (o provedor real fica desligado nos testes);
 - app Android/iOS;
 - restauração num servidor novo;
 - pentest externo.
@@ -166,19 +166,20 @@ A pesquisa externa de comentários e relatos (seção 6 do roteiro) **não foi f
 
 - **Custo de envio:** com o WhatsApp real, um ataque distribuído ainda pode gastar o orçamento diário da empresa e o teto global. O custo é limitado pelos tetos, mas nesse caso clientes legítimos ficam sem código até o dia seguinte.
 - **Infraestrutura:** tudo foi testado numa máquina local. Servidor, TLS, firewall, backups externos e monitoramento ainda não existem.
-- **Revisão:** foi feita com equipe reduzida (seção 4).
+- **Revisão:** feita por um único revisor (seção 4).
 
 ## 8. PMP
 
-O roteiro manda "não inventar" o significado de PMP. A fase fica **CINZA** até o Lucas definir o que é.
+A lista de fases usada neste projeto inclui um item "PMP" sem definição. Em vez de supor um significado, a fase
+fica **CINZA** até ser definida.
 
 ## 9. Próximos passos sugeridos, em ordem
 
-1. Definir PMP.
+1. Definir o item PMP.
 2. Acompanhar o bloqueio direcionado (risco aceito) com dados reais; trocar por CAPTCHA acessível se houver abuso.
 3. Escolher a hospedagem: HTTPS, cofre de segredos, backup externo e alertas.
-4. Conta WhatsApp Business e template de autenticação aprovado; teste real **somente com autorização do Lucas**.
-5. Nova rodada de revisão com mais agentes e teste de carga.
+4. Conta WhatsApp Business e modelo de autenticação aprovado; teste real com números próprios antes de abrir para clientes.
+5. Nova revisão com mais revisores, pentest externo e teste de carga.
 6. Gerar os apps com Capacitor e aplicar o MASVS.
 
 ## 10. Parecer de prontidão

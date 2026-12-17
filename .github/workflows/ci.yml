@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24', '26']
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: senha-so-do-ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGADMIN_PASSWORD: senha-so-do-ci
+      PG_BIN: /usr/lib/postgresql/17/bin
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: pg_dump e pg_restore da versão 17 (testes de backup)
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-17
+      - run: npm ci
+      - name: Papéis, bancos e chaves de teste
+        run: npm run db:setup
+      - run: npm run typecheck
+      - name: Testes de unidade e integração (API contra PostgreSQL real)
+        run: npm test
+      - run: npm run build
+      - name: Navegador dos testes ponta a ponta
+        run: npx -w @agenda/web playwright install --with-deps chromium
+      - name: Ponta a ponta (celular e computador)
+        run: npm run test:e2e
+      - name: Vulnerabilidades conhecidas nas dependências
+        run: npm audit --omit=dev
+      - name: Assinaturas dos pacotes
+        run: npm audit signatures
